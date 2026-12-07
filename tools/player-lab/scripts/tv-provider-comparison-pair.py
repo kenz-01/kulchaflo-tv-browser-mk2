@@ -21,14 +21,30 @@ def apk_identity(android_receipt, google_receipt):
 
 
 def process_comparable(baseline):
-    """Require verified process boundaries while leaving app data retained."""
+    """Require a verified process baseline, continuity samples, and route start."""
     if not isinstance(baseline, dict):
         return "unknown"
     phase = baseline.get("phase")
+    if baseline.get("process_continuity_during_observation") == "no":
+        return "no"
+    if baseline.get("provider_navigation_started") == "no":
+        return "no"
+    if baseline.get("process_probe_diagnostic_status") != "yes":
+        return "unknown"
+    samples = baseline.get("process_observation_sample_count")
+    if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
+        return "unknown"
+    if baseline.get("process_continuity_during_observation") != "yes":
+        return "unknown"
+    if baseline.get("provider_navigation_started") != "yes":
+        return "unknown"
     if phase == "cold_process":
+        if baseline.get("force_stop_command_succeeded") == "no":
+            return "no"
         if baseline.get("process_stopped_before_navigation") == "no":
             return "no"
-        if (baseline.get("process_stopped_before_navigation") == "yes"
+        if (baseline.get("force_stop_command_succeeded") == "yes"
+                and baseline.get("process_stopped_before_navigation") == "yes"
                 and baseline.get("process_running_after_navigation") == "yes"):
             return "yes"
     elif phase == "warm_navigation":

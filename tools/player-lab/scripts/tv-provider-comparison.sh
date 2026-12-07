@@ -51,16 +51,21 @@ harness_pass=receipts_complete and image_ready and neutral_ready and all(
 def zns_observation(receipt):
     baseline=receipt.get("process_and_data_baseline",{})
     comparable=process_comparable(baseline)
+    progression_eligible=comparable=="yes" and baseline.get("post_navigation_media_association")=="yes"
     return {
         "harness_completed":receipt.get("harness_completed",False),
         "classification":receipt.get("classification","INCONCLUSIVE"),
         "diagnostic_success":receipt.get("diagnostic_success",False),
         "log_capture":receipt.get("log_capture","incomplete"),
         "measurement_comparable":comparable,
-        "playback_progression":receipt.get("playback_progression","unknown") if comparable=="yes" else "unknown",
+        "playback_progression":receipt.get("playback_progression","unknown") if progression_eligible else "unknown",
+        "post_navigation_media_association":baseline.get("post_navigation_media_association","unknown"),
+        "provider_navigation_started":baseline.get("provider_navigation_started","unknown"),
+        "provider_navigation_completed":baseline.get("provider_navigation_completed","unknown"),
+        "process_continuity_during_observation":baseline.get("process_continuity_during_observation","unknown"),
         "raw_harness_playback_progression":receipt.get("playback_progression","unknown"),
-        "time_to_first_progress_observed_seconds":receipt.get("measurement_time_to_first_progress_observed_seconds") if comparable=="yes" else None,
-        "time_to_first_progress_status":receipt.get("measurement_time_to_first_progress_status","unknown") if comparable=="yes" else "unknown",
+        "time_to_first_progress_observed_seconds":receipt.get("measurement_time_to_first_progress_observed_seconds") if progression_eligible and receipt.get("measurement_time_to_first_progress_status")=="observed" else None,
+        "time_to_first_progress_status":receipt.get("measurement_time_to_first_progress_status","unknown") if progression_eligible else "unknown",
         "process_and_data_baseline":receipt.get("process_and_data_baseline",{}),
         "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
     }
@@ -72,6 +77,10 @@ def telesistema_observation(receipt):
         "harness_status":receipt.get("harness_status","FAIL"),
         "measurement_comparable":comparable,
         "process_and_data_baseline":receipt.get("process_and_data_baseline",{}),
+        "provider_navigation_started":baseline.get("provider_navigation_started","unknown"),
+        "provider_navigation_completed":baseline.get("provider_navigation_completed","unknown"),
+        "process_continuity_during_observation":baseline.get("process_continuity_during_observation","unknown"),
+        "post_navigation_media_association":baseline.get("post_navigation_media_association","unknown"),
         "passive_before_test_dpad":receipt.get("passive_before_test_dpad",{}),
         "after_test_dpad":receipt.get("after_test_dpad",{}),
         "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
@@ -104,7 +113,7 @@ report={
   "evidence_mode":os.environ.get("TV_EVIDENCE_MODE","summary-only"),
   "uploaded_artifacts":"none" if os.environ.get("TV_EVIDENCE_MODE")=="summary-only" else "bounded_screenshots_and_receipts_retained_1_day",
   "artifact_limits":{"retention_days":1,"maximum_screenshot_bytes_each":524288,"maximum_uncompressed_bytes_per_image":10485760,"maximum_uncompressed_evidence_bytes_for_api36_pair_including_relay_duplicate":25165824},
-  "comparison_caveats":["app/browser data is not cleared; retained storage contents are not inspected","provider uptime and content differ by time and network","browser media-time progression does not prove visible moving picture or audible sound","Telesistema helper hover dispatch and embedded-frame navigation remain unobservable; temporal order does not establish causation","physical Bravia acceptance is not tested"],
+  "comparison_caveats":["app/browser data is not cleared; retained storage contents are not inspected","provider uptime and content differ by time and network","browser media-time progression does not prove visible moving picture or audible sound","Telesistema warm progression is associated only when same-tab media metadata follows the current route start; this does not prove iframe or media-instance reload","Telesistema helper hover dispatch and embedded-frame navigation remain unobservable; temporal order does not establish causation","process polling cannot exclude exit/restart between samples","physical Bravia acceptance is not tested"],
 }
 destination=sys.argv[1]
 with open(destination,"w",encoding="utf-8") as stream:
@@ -120,9 +129,9 @@ if summary:
         stream.write(f"- Cold app process: stopped before provider navigation; app/browser data cleared: `no`; storage contents: `not inspected`; warm phase requires same process\n")
         for name in ("cold_process","warm_navigation"):
             z=zns_observation(zns[name]); t=telesistema_observation(telesistema[name])
-            stream.write(f"- ZNS `{name}`: harness `{z['harness_completed']}`, log capture `{z['log_capture']}`, classification `{z['classification']}`, media-time progression `{z['playback_progression']}`, first progression observation `{z['time_to_first_progress_status']}/{z['time_to_first_progress_observed_seconds']}s`\n")
+            stream.write(f"- ZNS `{name}`: harness `{z['harness_completed']}`, comparable `{z['measurement_comparable']}`, route navigation started/completed `{z['provider_navigation_started']}/{z['provider_navigation_completed']}`, process continuity `{z['process_continuity_during_observation']}`, post-navigation media association `{z['post_navigation_media_association']}`, log capture `{z['log_capture']}`, classification `{z['classification']}`, media-time progression `{z['playback_progression']}`, first progression observation `{z['time_to_first_progress_status']}/{z['time_to_first_progress_observed_seconds']}s`\n")
             before=t['passive_before_test_dpad']; after=t['after_test_dpad']
-            stream.write(f"- Telesistema `{name}`: harness `{t['harness_status']}`, comparable `{t['measurement_comparable']}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after D-pad `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_input','unknown')}`, counter reset before/after `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_input','unknown')}`\n")
+            stream.write(f"- Telesistema `{name}`: harness `{t['harness_status']}`, comparable `{t['measurement_comparable']}`, route navigation started/completed `{t['provider_navigation_started']}/{t['provider_navigation_completed']}`, process continuity `{t['process_continuity_during_observation']}`, post-navigation media association `{t['post_navigation_media_association']}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after pre-dispatch boundary `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_boundary','unknown')}`, counter reset before/after boundary `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_boundary','unknown')}`\n")
         stream.write(f"- Harness: `{report['harness_status']}`; artifacts: `{report['uploaded_artifacts']}`; retries: `0`\n")
         stream.write("- Browser media-time observations do not verify rendered picture, sound, or physical TV acceptance. No embedded-frame reload or helper-hover cause is inferred.\n")
 PY

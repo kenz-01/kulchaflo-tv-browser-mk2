@@ -19,8 +19,10 @@ MAX_NAVIGATION_SECONDS_PER_ATTEMPT=45
 MAX_LOG_SNAPSHOT_SECONDS=6
 COMPARISON_PHASE="${TV_COMPARISON_PHASE:-standalone}"
 TV_PROCESS_BEFORE=unknown TV_PROCESS_AFTER=unknown TV_PROCESS_ID_STABLE=unknown TV_PROCESS_PID_BEFORE=
+TV_PROCESS_PID_EXPECTED= TV_PROCESS_CONTINUITY_STATUS=yes TV_PROCESS_SAMPLE_COUNT=0 TV_PROCESS_DIAGNOSTIC_STATUS=success TV_PROCESS_MONITOR_ENABLED=no
 TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS=unknown TV_NAV_REQUEST_STARTED_SECONDS=0
 export TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
+export TV_PROCESS_CONTINUITY_STATUS TV_PROCESS_SAMPLE_COUNT TV_PROCESS_DIAGNOSTIC_STATUS
 if [[ "${TV_MAX_SCREENSHOT_BYTES:-}" =~ ^[0-9]+$ ]]; then MAX_SCREENSHOT_BYTES=$TV_MAX_SCREENSHOT_BYTES; fi
 
 mkdir -p "$REPORT_DIR"
@@ -58,6 +60,30 @@ export TV_SCREENSHOT_BACK=missing TV_SCREENSHOT_FAILURE=missing
 export TV_ATTEMPT1_BEFORE_SCREENSHOT=missing TV_ATTEMPT1_AFTER_SCREENSHOT=missing
 export TV_ATTEMPT2_BEFORE_SCREENSHOT=missing TV_ATTEMPT2_AFTER_SCREENSHOT=missing
 export TV_DPAD_DISPATCH=no TV_BACK_DISPATCH=no
+export TV_FORCE_STOP_STATUS=unknown
+
+observe_process() {
+  [[ "$TV_PROCESS_MONITOR_ENABLED" == yes ]] || return 0
+  local state pid diagnostic
+  read_process_state
+  state="$CURRENT_PROCESS_STATE" pid="$CURRENT_PROCESS_PID" diagnostic="$CURRENT_PROCESS_DIAGNOSTIC"
+  ((TV_PROCESS_SAMPLE_COUNT += 1))
+  if [[ "$diagnostic" != success ]]; then TV_PROCESS_DIAGNOSTIC_STATUS=unknown; fi
+  if [[ "$state" == absent ]]; then
+    TV_PROCESS_CONTINUITY_STATUS=no
+  elif [[ "$state" != running || -z "$pid" ]]; then
+    [[ "$TV_PROCESS_CONTINUITY_STATUS" == no ]] || TV_PROCESS_CONTINUITY_STATUS=unknown
+  elif [[ -z "$TV_PROCESS_PID_EXPECTED" || "$pid" != "$TV_PROCESS_PID_EXPECTED" ]]; then
+    TV_PROCESS_CONTINUITY_STATUS=no
+  fi
+  export TV_PROCESS_CONTINUITY_STATUS TV_PROCESS_SAMPLE_COUNT TV_PROCESS_DIAGNOSTIC_STATUS
+}
+
+read_process_state() {
+  local decoded
+  decoded=$(python3 tools/player-lab/scripts/tv-provider-process.py probe --package "$PACKAGE" --tsv 2>/dev/null || printf 'unknown\t-\tcommand_unavailable')
+  IFS=$'\t' read -r CURRENT_PROCESS_STATE CURRENT_PROCESS_PID CURRENT_PROCESS_DIAGNOSTIC <<< "$decoded"
+}
 
 capture_screenshot() {
   local phase="$1" label="$1" remote local_path size status=missing attempt_status_name=
@@ -151,7 +177,9 @@ check_app_state() {
 
 capture_player_observations() {
   local snapshot decoded
+  observe_process
   snapshot=$(timeout "${MAX_LOG_SNAPSHOT_SECONDS}s" python3 tools/player-lab/scripts/tv-zns-log-snapshot.py capture 2>/dev/null || true)
+  observe_process
   [[ "$snapshot" == \{*\} ]] || snapshot='{}'
   TV_CURRENT_ZNS_SNAPSHOT="$snapshot"
   export TV_CURRENT_ZNS_SNAPSHOT
@@ -173,8 +201,8 @@ try:
   return "unknown"
  volume=str(state.get("volume","unknown"))
  volume=volume if re.fullmatch(r"(?:0(?:\.[0-9]+)?|1(?:\.0+)?)",volume) else "unknown"
- advanced=d.get("video_time_advanced_observed","no")
- advanced=advanced if advanced in {"yes","no"} else "no"
+ advanced=d.get("video_time_advanced_observed","unknown")
+ advanced=advanced if advanced in {"yes","no","unknown"} else "unknown"
  launch=d.get("launch_observations") or {}
  keys=("browser_session_configured","browser_view_attached","zns_navigation_requested","zns_navigation_started","zns_navigation_completed","zns_navigation_failed")
  launch_values=[launch.get(key,"unknown") for key in keys]
@@ -374,10 +402,24 @@ phase=os.environ.get("TV_COMPARISON_PHASE","standalone")
 phase=phase if phase in {"standalone","cold_process","warm_navigation"} else "unknown"
 receipt["process_and_data_baseline"]={
     "phase":phase,
-    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" else "not_applicable",
+    "force_stop_command_succeeded":"yes" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="yes" else "no" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="no" else "unknown" if phase=="cold_process" else "not_applicable",
+    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "unknown" if phase=="cold_process" else "not_applicable",
     "process_running_before_navigation":"yes" if phase=="warm_navigation" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "no" if phase=="warm_navigation" else "not_applicable",
-    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "unknown",
+    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "no" if os.environ.get("TV_PROCESS_AFTER")=="stopped" else "unknown",
     "same_process_after_navigation":os.environ.get("TV_PROCESS_ID_STABLE","unknown") if phase=="warm_navigation" else "not_applicable",
+    "process_continuity_during_observation":os.environ.get("TV_PROCESS_CONTINUITY_STATUS","unknown") if os.environ.get("TV_PROCESS_CONTINUITY_STATUS") in {"yes","no","unknown"} else "unknown",
+    "process_observation_sample_count":int(os.environ.get("TV_PROCESS_SAMPLE_COUNT","0")) if os.environ.get("TV_PROCESS_SAMPLE_COUNT","0").isdigit() else 0,
+    "process_probe_diagnostic_status":"yes" if os.environ.get("TV_PROCESS_DIAGNOSTIC_STATUS")=="success" else "unknown",
+    "provider_navigation_started":os.environ.get("TV_ZNS_NAVIGATION_STARTED","unknown") if os.environ.get("TV_ZNS_NAVIGATION_STARTED") in {"yes","no","unknown"} else "unknown",
+    "provider_navigation_completed":os.environ.get("TV_ZNS_NAVIGATION_COMPLETED","unknown") if os.environ.get("TV_ZNS_NAVIGATION_COMPLETED") in {"yes","no","unknown"} else "unknown",
+    "provider_navigation":{
+        "requested":os.environ.get("TV_ZNS_NAVIGATION_REQUESTED","unknown"),
+        "top_level_started":os.environ.get("TV_ZNS_NAVIGATION_STARTED","unknown"),
+        "top_level_completed":os.environ.get("TV_ZNS_NAVIGATION_COMPLETED","unknown"),
+        "top_level_failed":os.environ.get("TV_ZNS_NAVIGATION_FAILED","unknown"),
+    },
+    "post_navigation_media_association":"yes" if os.environ.get("TV_ZNS_NAVIGATION_STARTED")=="yes" and os.environ.get("TV_TIME_ADVANCED")=="yes" else "no" if os.environ.get("TV_ZNS_NAVIGATION_STARTED")=="yes" and os.environ.get("TV_LOG_CAPTURE")=="complete" else "unknown",
+    "process_sampling_limit":"periodic adb pidof probes; a process exit and restart between polls may not be observed",
     "app_data_clear_command_dispatched":False,
     "browser_storage_policy":"retained_not_cleared",
 }
@@ -408,7 +450,9 @@ print(f"- Playback progression: `{receipt.get('playback_progression','unknown')}
 print(f"- Physical TV acceptance: `{receipt.get('device_acceptance','not_tested')}`")
 limits=receipt.get("harness_limits",{})
 baseline=receipt.get("process_and_data_baseline",{})
-print(f"- Process/data: phase `{baseline.get('phase','unknown')}`, cold process stopped `{baseline.get('process_stopped_before_navigation','unknown')}`, warm process retained `{baseline.get('same_process_after_navigation','unknown')}`, app/browser data clear `{baseline.get('app_data_clear_command_dispatched','unknown')}`")
+print(f"- Process/data: phase `{baseline.get('phase','unknown')}`, cold process stopped `{baseline.get('process_stopped_before_navigation','unknown')}`, same process throughout observation `{baseline.get('process_continuity_during_observation','unknown')}`, warm process retained `{baseline.get('same_process_after_navigation','unknown')}`, app/browser data clear `{baseline.get('app_data_clear_command_dispatched','unknown')}`")
+navigation=baseline.get("provider_navigation",{})
+print(f"- Provider route: requested `{navigation.get('requested','unknown')}`, top-level navigation started/completed `{navigation.get('top_level_started','unknown')}/{navigation.get('top_level_completed','unknown')}`; post-navigation media association `{baseline.get('post_navigation_media_association','unknown')}`")
 print(f"- Time to first observed media-time progression: `{receipt.get('measurement_time_to_first_progress_status','unknown')}` after `{receipt.get('measurement_time_to_first_progress_observed_seconds','unknown')}` seconds from navigation request")
 print(f"- Navigation limits: `{limits.get('max_navigation_attempts',2)}` attempts, `{limits.get('max_recovery_attempts',1)}` recovery, `{limits.get('max_navigation_window_seconds_per_attempt',45)}s` window per attempt, `{limits.get('max_polls_per_attempt',15)}` polls")
 frame=receipt.get("frame_lifecycle",{})
@@ -453,24 +497,44 @@ STAGE=apk_install
 case "$COMPARISON_PHASE" in
   cold_process)
     adb install -r "$APK" >/dev/null
-    adb shell am force-stop "$PACKAGE"
-    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-    if [[ -n "$process_before" ]]; then
+    if adb shell am force-stop "$PACKAGE" >/dev/null 2>&1; then TV_FORCE_STOP_STATUS=yes; else TV_FORCE_STOP_STATUS=no; fi
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      TV_PROCESS_BEFORE=unknown
+      TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Cold-process baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
       TV_PROCESS_BEFORE=running
       echo "Cold-process baseline failed: process remained after force-stop" >&2
       exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+      TV_PROCESS_BEFORE=stopped
+    else
+      TV_PROCESS_BEFORE=unknown
+      echo "Cold-process baseline unknown: absence was not confirmed" >&2
+      exit 1
     fi
-    TV_PROCESS_BEFORE=stopped
     ;;
   warm_navigation)
-    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-    if [[ -z "$process_before" ]]; then
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      TV_PROCESS_BEFORE=unknown
+      TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Warm-navigation baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
       TV_PROCESS_BEFORE=stopped
       echo "Warm-navigation baseline unavailable: app process was not running" >&2
       exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" != running ]]; then
+      TV_PROCESS_BEFORE=unknown
+      echo "Warm-navigation baseline unknown: running process was not confirmed" >&2
+      exit 1
     fi
     TV_PROCESS_BEFORE=running
-    TV_PROCESS_PID_BEFORE=$(awk '{print $1}' <<< "$process_before")
+    TV_PROCESS_PID_BEFORE="$CURRENT_PROCESS_PID"
+    TV_PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"
     ;;
   standalone) adb install -r "$APK" >/dev/null ;;
   *) echo "Unknown comparison phase" >&2; exit 2 ;;
@@ -491,19 +555,28 @@ else
 fi
 unset launch_output
 [[ "$TV_LAUNCH_STATUS" == confirmed ]] || { echo "Activity launch outcome was not confirmed by am start -W" >&2; exit 1; }
-process_after=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-if [[ -n "$process_after" ]]; then
+read_process_state
+if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+  TV_PROCESS_AFTER=unknown
+  TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
   TV_PROCESS_AFTER=running
+  if [[ -z "$TV_PROCESS_PID_EXPECTED" ]]; then TV_PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"; fi
   if [[ "$COMPARISON_PHASE" == warm_navigation ]]; then
-    process_pid_after=$(awk '{print $1}' <<< "$process_after")
-    [[ "$process_pid_after" == "$TV_PROCESS_PID_BEFORE" ]] && TV_PROCESS_ID_STABLE=yes || TV_PROCESS_ID_STABLE=no
+    [[ "$CURRENT_PROCESS_PID" == "$TV_PROCESS_PID_BEFORE" ]] && TV_PROCESS_ID_STABLE=yes || TV_PROCESS_ID_STABLE=no
   fi
+elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+  TV_PROCESS_AFTER=stopped
 else
   TV_PROCESS_AFTER=unknown
 fi
 if [[ "$COMPARISON_PHASE" != standalone && "$TV_PROCESS_AFTER" != running ]]; then
   echo "App process was not observed after provider navigation" >&2
   exit 1
+fi
+if [[ "$COMPARISON_PHASE" != standalone ]]; then
+  TV_PROCESS_MONITOR_ENABLED=yes
+  observe_process
 fi
 export TV_COMPARISON_PHASE="$COMPARISON_PHASE" TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
 
@@ -534,6 +607,7 @@ fi
 capture_player_observations
 attempt1_before="$TV_CURRENT_ZNS_SNAPSHOT"
 wait_for_navigation_phase
+if [[ "$COMPARISON_PHASE" != standalone ]]; then TV_PROCESS_MONITOR_ENABLED=no; fi
 attempt1_polls="$TV_ATTEMPT_POLL_COUNT"
 attempt1_stop="$TV_ATTEMPT_STOP_OBSERVATION"
 capture_screenshot attempt-1-after

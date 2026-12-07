@@ -394,6 +394,13 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
     autoplay_permission_events: [{type: 'audible', requested: 'other', decision: 'allow', origin: 'publisher', scope_matched: true}],
   });
   assert.equal(report.video_time_advanced_observed, 'yes');
+  assert.deepEqual(report.provider_navigation, {
+    top_level_page_started: 'yes',
+    top_level_page_completed: 'yes',
+    top_level_page_failed: 'no',
+    top_level_page_start_count: 1,
+    helper_phase_bound_to_current_navigation: 'yes',
+  });
   assert.deepEqual(report.launch_observations, {
     browser_session_configured: 'yes',
     browser_view_attached: 'yes',
@@ -421,6 +428,20 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
   });
   assert.equal(JSON.parse(oversized.stdout).capture_status, 'truncated');
   assert.doesNotMatch(oversized.stdout, /hidden/);
+});
+
+test('ZNS progression is not attributed to a new route when helper progress predates its page start', () => {
+  const input = [
+    '11-14 12:00:00.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first ready=4 paused=false muted=true volume=1.0',
+    '11-14 12:00:00.001 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+    '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+  ].join('\n');
+  const result = spawnSync('python3', [logTool, '--parse'], {input, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.provider_navigation.top_level_page_started, 'yes');
+  assert.deepEqual(report.observation_phases, ['zns-embedded-observed']);
+  assert.equal(report.video_time_advanced_observed, 'no');
 });
 
 test('log snapshot accepts ZNS evidence only from exact GvMedia message prefixes', () => {

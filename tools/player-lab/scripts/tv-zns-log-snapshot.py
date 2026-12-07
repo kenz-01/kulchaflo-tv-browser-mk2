@@ -8,6 +8,7 @@ import selectors
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 MAX_LOG_BYTES = 64 * 1024
@@ -96,7 +97,22 @@ def sanitize(text, capture_status="complete"):
     video_discovery_events = []
     observed = set()
     lifecycle = set()
+    route_page_starts = []
+    route_page_stops = []
+    route_page_failures = []
+    phase_events = []
     for line in text.splitlines():
+        timestamp_match = re.match(r"^(\d{10}(?:\.\d{1,9})?)\s+", line)
+        wall_match = re.match(r"^(\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\s+", line)
+        try:
+            if timestamp_match:
+                timestamp = float(timestamp_match.group(1))
+            elif wall_match:
+                timestamp = datetime.strptime("2000-" + wall_match.group(1), "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=timezone.utc).timestamp()
+            else:
+                timestamp = None
+        except ValueError:
+            timestamp = None
         tag_match = APP_LOG_TAG.search(line) or LEGACY_APP_LOG_TAG.search(line)
         if not tag_match:
             continue
@@ -107,6 +123,8 @@ def sanitize(text, capture_status="complete"):
                 phase = phase_match.group(1)
                 if phase in PHASE_SET and phase not in phases:
                     phases.append(phase)
+                if phase in PHASE_SET:
+                    phase_events.append((timestamp, phase))
                 if phase in LIFECYCLE_PHASES:
                     lifecycle.add(LIFECYCLE_PHASES[phase])
             helper_active_match = HELPER_ACTIVE_PATTERN.match(message)
@@ -132,6 +150,7 @@ def sanitize(text, capture_status="complete"):
             state_match = STATE_PATTERN.match(message)
             if state_match:
                 phases.append("zns-embedded-observed") if "zns-embedded-observed" not in phases else None
+                phase_events.append((timestamp, "zns-embedded-observed"))
                 player_state = {
                     "ready": int(state_match.group(1)),
                     "paused": state_match.group(2) == "true",
@@ -176,15 +195,32 @@ def sanitize(text, capture_status="complete"):
             if "page start " in message and zns_root_url_in(message):
                 observed.add("zns_navigation_requested")
                 observed.add("zns_navigation_started")
+                if timestamp is not None:
+                    route_page_starts.append(timestamp)
             if "page stop " in message and zns_root_url_in(message):
                 if re.search(r"\bsuccess=true\b", message):
                     observed.add("zns_navigation_completed")
+                    if timestamp is not None:
+                        route_page_stops.append(timestamp)
                 elif re.search(r"\bsuccess=false\b", message):
                     observed.add("zns_navigation_failed")
+                    if timestamp is not None:
+                        route_page_failures.append(timestamp)
             if "load error " in message and zns_root_url_in(message):
                 observed.add("zns_navigation_failed")
-    phases = [phase for phase in PHASES if phase in phases]
     capture_complete = capture_status == "complete"
+    current_route_start = route_page_starts[-1] if route_page_starts else None
+    current_phase_events = [
+        (timestamp, phase) for timestamp, phase in phase_events
+        if current_route_start is not None and timestamp is not None and timestamp >= current_route_start
+    ]
+    current_phase_set = {phase for _, phase in current_phase_events}
+    # A helper/media marker is current-phase evidence only when it follows the
+    # exact official top-level route's page-start event in this log capture.
+    phases = [phase for phase in PHASES if phase in current_phase_set]
+    navigation_started = "yes" if route_page_starts else "no" if capture_complete else "unknown"
+    navigation_completed = "yes" if route_page_stops and current_route_start is not None and route_page_stops[-1] >= current_route_start else "no" if capture_complete and route_page_starts else "unknown"
+    navigation_failed = "yes" if route_page_failures and current_route_start is not None and route_page_failures[-1] >= current_route_start else "no" if capture_complete else "unknown"
     lifecycle_observations = {
         name: ("yes" if name in lifecycle else "no") if capture_complete else ("yes" if name in lifecycle else "unknown")
         for name in LIFECYCLE_PHASES.values()
@@ -217,6 +253,13 @@ def sanitize(text, capture_status="complete"):
             "zns_navigation_failed",
         )
     }
+    navigation_observations = {
+        "top_level_page_started": navigation_started,
+        "top_level_page_completed": navigation_completed,
+        "top_level_page_failed": navigation_failed,
+        "top_level_page_start_count": len(route_page_starts) if capture_complete else None,
+        "helper_phase_bound_to_current_navigation": "yes" if current_route_start is not None and current_phase_set else "no" if capture_complete and current_route_start is not None else "unknown",
+    }
     return {
         "capture_status": capture_status if capture_status in ("complete", "truncated", "incomplete") else "incomplete",
         "observation_phases": phases,
@@ -229,7 +272,8 @@ def sanitize(text, capture_status="complete"):
         "video_discovery_events": video_discovery_events,
         "player_state": player_state,
         "media_diagnostics": media_diagnostics,
-        "video_time_advanced_observed": "yes" if capture_complete and "zns-video-time-advanced" in phases else "no" if capture_complete else "unknown",
+        "video_time_advanced_observed": "yes" if capture_complete and "zns-video-time-advanced" in phases and "zns-embedded-observed" in phases else "no" if capture_complete and current_route_start is not None else "unknown",
+        "provider_navigation": navigation_observations,
         "launch_observations": launch_observations,
     }
 

@@ -23,7 +23,28 @@ PASSIVE_SNAPSHOT='{}' AFTER_DPAD_SNAPSHOT='{}' AFTER_BACK_SNAPSHOT='{}'
 STARTUP_WAIT_SECONDS=0 POST_DPAD_WAIT_SECONDS=0
 FAILURE_STAGE=preflight
 PROCESS_BEFORE=unknown PROCESS_AFTER=unknown PROCESS_ID_STABLE=unknown PROCESS_PID_BEFORE=
+PROCESS_PID_EXPECTED= PROCESS_CONTINUITY_STATUS=yes PROCESS_SAMPLE_COUNT=0 PROCESS_DIAGNOSTIC_STATUS=success PROCESS_MONITOR_ENABLED=no FORCE_STOP_STATUS=unknown
 TEST_DPAD_ANCHOR_EPOCH=unknown
+
+read_process_state() {
+  local decoded
+  decoded=$(python3 tools/player-lab/scripts/tv-provider-process.py probe --package "$PACKAGE" --tsv 2>/dev/null || printf 'unknown\t-\tcommand_unavailable')
+  IFS=$'\t' read -r CURRENT_PROCESS_STATE CURRENT_PROCESS_PID CURRENT_PROCESS_DIAGNOSTIC <<< "$decoded"
+}
+
+observe_process() {
+  [[ "$PROCESS_MONITOR_ENABLED" == yes ]] || return 0
+  read_process_state
+  ((PROCESS_SAMPLE_COUNT += 1))
+  if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then PROCESS_DIAGNOSTIC_STATUS=unknown; fi
+  if [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+    PROCESS_CONTINUITY_STATUS=no
+  elif [[ "$CURRENT_PROCESS_STATE" != running || -z "$CURRENT_PROCESS_PID" ]]; then
+    [[ "$PROCESS_CONTINUITY_STATUS" == no ]] || PROCESS_CONTINUITY_STATUS=unknown
+  elif [[ -z "$PROCESS_PID_EXPECTED" || "$CURRENT_PROCESS_PID" != "$PROCESS_PID_EXPECTED" ]]; then
+    PROCESS_CONTINUITY_STATUS=no
+  fi
+}
 
 capture_screenshot() {
   local label="$1" remote="/sdcard/kf-telesistema-$1.png" path="$REPORT_DIR/telesistema-$1.png" size=0 status=missing
@@ -67,6 +88,7 @@ capture_state() {
 
 capture_snapshot() {
   local label="$1" destination="$REPORT_DIR/telesistema-$1.json" snapshot='{}' anchor="${2:-}"
+  observe_process
   if [[ -n "$anchor" ]]; then
     snapshot=$(timeout 9 python3 tools/player-lab/scripts/tv-telesistema-log-snapshot.py capture --anchor-epoch "$anchor" 2>/dev/null || true)
   else
@@ -74,6 +96,7 @@ capture_snapshot() {
   fi
   [[ "$snapshot" == \{*\} ]] || snapshot='{}'
   printf '%s\n' "$snapshot" > "$destination"
+  observe_process
   case "$label" in
     passive) PASSIVE_SNAPSHOT="$snapshot" ;;
     after-dpad) AFTER_DPAD_SNAPSHOT="$snapshot" ;;
@@ -129,16 +152,25 @@ phase=os.environ.get("TV_COMPARISON_PHASE","standalone")
 phase=phase if phase in {"standalone","cold_process","warm_navigation"} else "unknown"
 phase_data={
     "phase":phase,
-    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" else "not_applicable",
+    "force_stop_command_succeeded":"yes" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="yes" else "no" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="no" else "unknown" if phase=="cold_process" else "not_applicable",
+    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "unknown" if phase=="cold_process" else "not_applicable",
     "process_running_before_navigation":"yes" if phase=="warm_navigation" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "no" if phase=="warm_navigation" else "not_applicable",
-    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "unknown",
+    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "no" if os.environ.get("TV_PROCESS_AFTER")=="stopped" else "unknown",
     "same_process_after_navigation":phase_status(os.environ.get("TV_PROCESS_ID_STABLE","unknown")) if phase=="warm_navigation" else "not_applicable",
+    "process_continuity_during_observation":phase_status(os.environ.get("TV_PROCESS_CONTINUITY_STATUS","unknown")),
+    "process_observation_sample_count":int(os.environ.get("TV_PROCESS_SAMPLE_COUNT","0")) if os.environ.get("TV_PROCESS_SAMPLE_COUNT","0").isdigit() else 0,
+    "process_probe_diagnostic_status":"yes" if os.environ.get("TV_PROCESS_DIAGNOSTIC_STATUS")=="success" else "unknown",
+    "provider_navigation":passive.get("provider_navigation",{}),
+    "provider_navigation_started":passive.get("provider_navigation",{}).get("top_level_started","unknown"),
+    "provider_navigation_completed":passive.get("provider_navigation",{}).get("top_level_completed","unknown"),
+    "post_navigation_media_association":passive.get("provider_navigation",{}).get("post_navigation_media_association","unknown"),
+    "process_sampling_limit":"periodic adb pidof probes; a process exit and restart between polls may not be observed",
     "app_data_clear_command_dispatched":False,
     "browser_storage_policy":"retained_not_cleared",
 }
 input_phase=after_dpad.get("input_phase",{})
-input_before=input_phase.get("before_test_dpad",{}) if isinstance(input_phase,dict) else {}
-input_after=input_phase.get("after_test_dpad",{}) if isinstance(input_phase,dict) else {}
+input_before=input_phase.get("at_or_before_pre_dispatch_boundary",{}) if isinstance(input_phase,dict) else {}
+input_after=input_phase.get("after_pre_dispatch_boundary",{}) if isinstance(input_phase,dict) else {}
 after_dpad_media=after_dpad.get("browser_media",{})
 report={
   "schema_version":1,
@@ -168,8 +200,8 @@ report={
     "time_to_first_progression_ms":before_media.get("time_to_first_progression_ms"),
     "app_generated_hover":passive.get("app_generated_telesistema_hover",{}),
   },
-  "after_test_dpad":{"capture_status":after_dpad.get("capture_status","incomplete"),"anchor":after_dpad.get("observation_anchor",{}),"top_level_page_start_count_after_input":input_after.get("top_level_page_start_count"),"top_level_page_stop_count_after_input":input_after.get("top_level_page_stop_count"),"position_sample_count_after_input":input_after.get("position_sample_count"),"position_advanced_after_input":phase_status(input_after.get("position_advanced")),"position_counter_reset_after_input":phase_status(input_after.get("position_counter_reset")),"time_to_first_position_ms_after_input":input_after.get("time_to_first_position_ms_after_input"),"time_to_first_progression_ms_after_input":input_after.get("time_to_first_progression_ms_after_input"),"pre_input_position_advanced_in_same_capture":phase_status(input_before.get("position_advanced")),"media_session_event_counts_after_input":{"activated":count(after_dpad_media.get("session_activated_count")),"deactivated":count(after_dpad_media.get("session_deactivated_count")),"play":count(after_dpad_media.get("play_count"))},"app_generated_hover":after_dpad.get("app_generated_telesistema_hover",{})},
-  "association_limit":"a temporal change after harness-issued D-pad input does not establish causation; embedded-frame navigation is not observed by the app-level top-level navigation logger",
+  "after_test_dpad":{"capture_status":after_dpad.get("capture_status","incomplete"),"anchor":after_dpad.get("observation_anchor",{}),"top_level_page_start_count_after_boundary":input_after.get("top_level_page_start_count"),"top_level_page_stop_count_after_boundary":input_after.get("top_level_page_stop_count"),"position_sample_count_after_boundary":input_after.get("position_sample_count"),"position_advanced_after_boundary":phase_status(input_after.get("position_advanced")),"position_counter_reset_after_boundary":phase_status(input_after.get("position_counter_reset")),"time_to_first_position_ms_after_boundary":input_after.get("time_to_first_position_ms_after_boundary"),"time_to_first_progression_ms_after_boundary":input_after.get("time_to_first_progression_ms_after_boundary"),"position_advanced_at_or_before_boundary_in_same_capture":phase_status(input_before.get("position_advanced")),"media_session_event_counts_after_boundary":{"activated":count(after_dpad_media.get("session_activated_count")),"deactivated":count(after_dpad_media.get("session_deactivated_count")),"play":count(after_dpad_media.get("play_count"))},"app_generated_hover":after_dpad.get("app_generated_telesistema_hover",{})},
+  "association_limit":"the log marker is a pre-dispatch timestamp boundary, not the exact input delivery time; temporal order does not establish causation; embedded-frame navigation is not observed by the app-level logger",
   "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
   "source_cause":"not_established",
 }
@@ -184,7 +216,7 @@ if summary:
         stream.write(f"- Harness: `{report['harness_status']}`; selected image: `{report['system_image_target']}`\n")
         stream.write(f"- Process/data: `{phase_data['phase']}`; stopped before cold launch `{phase_data['process_stopped_before_navigation']}`; same process on warm nav `{phase_data['same_process_after_navigation']}`; app/browser data clear `{phase_data['app_data_clear_command_dispatched']}`\n")
         stream.write(f"- Before test D-pad: page completed `{report['passive_before_test_dpad']['official_page_completed']}`, media time advanced `{report['passive_before_test_dpad']['browser_media_position_advanced']}`\n")
-        stream.write(f"- Test D-pad dispatched `{report['actions']['test_input_sent']}`; post-input capture `{report['after_test_dpad']['capture_status']}`; media time advanced `{report['after_test_dpad']['position_advanced_after_input']}`; counter reset `{report['after_test_dpad']['position_counter_reset_after_input']}`; top-level page starts `{report['after_test_dpad']['top_level_page_start_count_after_input']}`\n")
+        stream.write(f"- Test D-pad dispatch `{report['actions']['test_input_sent']}`; post-boundary capture `{report['after_test_dpad']['capture_status']}`; media time advanced after pre-dispatch boundary `{report['after_test_dpad']['position_advanced_after_boundary']}`; counter reset `{report['after_test_dpad']['position_counter_reset_after_boundary']}`; top-level page starts after boundary `{report['after_test_dpad']['top_level_page_start_count_after_boundary']}`\n")
         stream.write("- These are browser media/session observations, not verified moving picture, audio, or physical TV acceptance. Sequence alone does not establish cause.\n")
 PY
 }
@@ -201,6 +233,7 @@ finish() {
   export TV_HARNESS_COMPLETED TV_FAILURE_STAGE="$FAILURE_STAGE" TV_BOOT="$BOOT" TV_ABI="$ABI" TV_LEANBACK="$LEANBACK"
   export TV_INSTALL="$INSTALL" TV_LAUNCH="$LAUNCH" TV_DPAD_ACTION="$DPAD_ACTION" TV_BACK_ACTION="$BACK_ACTION"
   export TV_COMPARISON_PHASE="$COMPARISON_PHASE" TV_PROCESS_BEFORE="$PROCESS_BEFORE" TV_PROCESS_AFTER="$PROCESS_AFTER" TV_PROCESS_ID_STABLE="$PROCESS_ID_STABLE"
+  export TV_FORCE_STOP_STATUS="$FORCE_STOP_STATUS" TV_PROCESS_CONTINUITY_STATUS="$PROCESS_CONTINUITY_STATUS" TV_PROCESS_SAMPLE_COUNT="$PROCESS_SAMPLE_COUNT" TV_PROCESS_DIAGNOSTIC_STATUS="$PROCESS_DIAGNOSTIC_STATUS"
   export TV_STARTUP_WAIT_SECONDS="$STARTUP_WAIT_SECONDS" TV_POST_DPAD_WAIT_SECONDS="$POST_DPAD_WAIT_SECONDS"
   export TV_INITIAL_SCREENSHOT="$INITIAL_SCREENSHOT" TV_BEFORE_DPAD_SCREENSHOT="$BEFORE_DPAD_SCREENSHOT"
   export TV_AFTER_DPAD_SCREENSHOT="$AFTER_DPAD_SCREENSHOT" TV_AFTER_BACK_SCREENSHOT="$AFTER_BACK_SCREENSHOT"
@@ -225,25 +258,43 @@ FAILURE_STAGE=apk_install
 case "$COMPARISON_PHASE" in
   cold_process)
     adb install -r "$APK" >/dev/null
-    adb shell am force-stop "$PACKAGE"
-    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-    if [[ -n "$process_before" ]]; then
+    if adb shell am force-stop "$PACKAGE" >/dev/null 2>&1; then FORCE_STOP_STATUS=yes; else FORCE_STOP_STATUS=no; fi
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      PROCESS_BEFORE=unknown PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Cold-process baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
       PROCESS_BEFORE=running
       echo "Cold-process baseline failed: process remained after force-stop" >&2
       exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+      PROCESS_BEFORE=stopped
+    else
+      PROCESS_BEFORE=unknown
+      echo "Cold-process baseline unknown: absence was not confirmed" >&2
+      exit 1
     fi
-    PROCESS_BEFORE=stopped
     INSTALL=yes
     ;;
   warm_navigation)
-    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-    if [[ -z "$process_before" ]]; then
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      PROCESS_BEFORE=unknown PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Warm-navigation baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
       PROCESS_BEFORE=stopped
       echo "Warm-navigation baseline unavailable: app process was not running" >&2
       exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" != running ]]; then
+      PROCESS_BEFORE=unknown
+      echo "Warm-navigation baseline unknown: running process was not confirmed" >&2
+      exit 1
     fi
     PROCESS_BEFORE=running
-    PROCESS_PID_BEFORE=$(awk '{print $1}' <<< "$process_before")
+    PROCESS_PID_BEFORE="$CURRENT_PROCESS_PID"
+    PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"
     INSTALL=yes
     ;;
   standalone)
@@ -258,13 +309,17 @@ FAILURE_STAGE=launch
 launch_output=$(adb shell am start -W -n "$ACTIVITY" -e url "$SOURCE_URL" 2>&1) || exit 1
 if grep -Eq '^Status:[[:space:]]*ok[[:space:]]*$' <<< "$launch_output"; then LAUNCH=yes; else exit 1; fi
 unset launch_output
-process_after=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
-if [[ -n "$process_after" ]]; then
+read_process_state
+if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+  PROCESS_AFTER=unknown PROCESS_DIAGNOSTIC_STATUS=unknown
+elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
   PROCESS_AFTER=running
+  if [[ -z "$PROCESS_PID_EXPECTED" ]]; then PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"; fi
   if [[ "$COMPARISON_PHASE" == warm_navigation ]]; then
-    PROCESS_PID_AFTER=$(awk '{print $1}' <<< "$process_after")
-    [[ "$PROCESS_PID_AFTER" == "$PROCESS_PID_BEFORE" ]] && PROCESS_ID_STABLE=yes || PROCESS_ID_STABLE=no
+    [[ "$CURRENT_PROCESS_PID" == "$PROCESS_PID_BEFORE" ]] && PROCESS_ID_STABLE=yes || PROCESS_ID_STABLE=no
   fi
+elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+  PROCESS_AFTER=stopped
 else
   PROCESS_AFTER=unknown
 fi
@@ -272,6 +327,7 @@ if [[ "$COMPARISON_PHASE" != standalone && "$PROCESS_AFTER" != running ]]; then
   echo "App process was not observed after provider navigation" >&2
   exit 1
 fi
+if [[ "$COMPARISON_PHASE" != standalone ]]; then PROCESS_MONITOR_ENABLED=yes; observe_process; fi
 capture_screenshot initial
 capture_state launch
 
@@ -296,7 +352,7 @@ capture_state before-dpad
 [[ -s "$REPORT_DIR/telesistema-passive.json" ]] || exit 1
 
 FAILURE_STAGE=test_dpad_observation
-adb shell 'log -t KfTvTestInput telesistema_test_dpad_dispatch_begin; input keyevent KEYCODE_DPAD_RIGHT'
+adb shell 'log -t KfTvTestInput telesistema_test_dpad_pre_dispatch_boundary; input keyevent KEYCODE_DPAD_RIGHT'
 DPAD_ACTION=sent
 TEST_DPAD_ANCHOR_EPOCH=$(adb logcat -d -v epoch -s KfTvTestInput 2>/dev/null | python3 -c '
 import re,sys
@@ -313,6 +369,7 @@ POST_DPAD_WAIT_SECONDS=$((SECONDS - dpad_started))
 capture_snapshot after-dpad "$TEST_DPAD_ANCHOR_EPOCH"
 capture_screenshot after-dpad
 capture_state after-dpad
+if [[ "$COMPARISON_PHASE" != standalone ]]; then PROCESS_MONITOR_ENABLED=no; fi
 
 FAILURE_STAGE=back_observation
 adb shell input keyevent KEYCODE_BACK
