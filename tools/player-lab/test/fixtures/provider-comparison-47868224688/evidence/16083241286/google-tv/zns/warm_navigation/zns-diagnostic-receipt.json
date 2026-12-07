@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "receipt_finalized": true,
+  "harness_completed": false,
+  "virtual_harness_status": "FAIL",
+  "commit": "d897cb2a3c0324aee880cd0f7277a00058be2c0d",
+  "selected_profile": "zns",
+  "source": {
+    "url": "https://znsbahamas.com/",
+    "identification": "official_zns_bahamas_route_requested",
+    "observed": true
+  },
+  "official_frame_observed": "yes",
+  "embed_observed": "yes",
+  "infrastructure": {
+    "emulator_boot": "yes",
+    "apk_install": "yes",
+    "app_launch": "yes"
+  },
+  "app_state": {
+    "after_launch": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    },
+    "after_dpad": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    },
+    "after_back": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    }
+  },
+  "app_state_diagnostics": {
+    "after_launch": {
+      "pidof": "target_process",
+      "activity_foreground": "target_component",
+      "window_focus": "input_target_window",
+      "window_manager_focus": "entry_missing",
+      "input_focus": "input_target_window",
+      "focus_source": "input_dispatcher"
+    },
+    "after_dpad": {
+      "pidof": "target_process",
+      "activity_foreground": "target_component",
+      "window_focus": "input_target_window",
+      "window_manager_focus": "entry_missing",
+      "input_focus": "input_target_window",
+      "focus_source": "input_dispatcher"
+    },
+    "after_back": {
+      "pidof": "target_process",
+      "activity_foreground": "target_component",
+      "window_focus": "input_target_window",
+      "window_manager_focus": "entry_missing",
+      "input_focus": "input_target_window",
+      "focus_source": "input_dispatcher"
+    },
+    "after_failure": {
+      "pidof": "unavailable",
+      "activity_foreground": "command_unavailable",
+      "window_focus": "command_unavailable",
+      "window_manager_focus": "command_unavailable",
+      "input_focus": "command_unavailable",
+      "focus_source": "unknown"
+    }
+  },
+  "failure_state": {
+    "process": "unknown",
+    "activity_foreground": "unknown",
+    "window_focus": "unknown"
+  },
+  "screenshots": {
+    "after_launch": {
+      "file": "zns-after-launch.png",
+      "status": "captured"
+    },
+    "after_dpad": {
+      "file": "zns-after-dpad.png",
+      "status": "oversize"
+    },
+    "after_back": {
+      "file": "zns-after-back.png",
+      "status": "oversize"
+    },
+    "after_failure": {
+      "file": "zns-after-failure.png",
+      "status": "missing"
+    }
+  },
+  "navigation_attempts": [
+    {
+      "attempt_number": 1,
+      "recovery_reason": "initial_navigation",
+      "poll_count": 3,
+      "stop_observation": "embedded_video_time_advanced",
+      "before": {
+        "capture_status": "complete",
+        "official_frame_observed": "no",
+        "embed_observed": "no",
+        "iframe_load_watch_attached": "no",
+        "iframe_load_event_after_watch": "no",
+        "embedded_helper_active_observed": "no",
+        "launch_observations": {
+          "browser_session_configured": "no",
+          "browser_view_attached": "no",
+          "zns_navigation_requested": "yes",
+          "zns_navigation_started": "yes",
+          "zns_navigation_completed": "no",
+          "zns_navigation_failed": "no"
+        },
+        "observation_phases": [],
+        "helper_initial_state": null,
+        "video_discovery_events": [],
+        "player_state": null,
+        "media_diagnostics": {
+          "observed": "no",
+          "network_state": null,
+          "media_error_code": null,
+          "error_observed": "unknown",
+          "source_present": null,
+          "rendered": "unknown",
+          "autoplay": null,
+          "controls": null,
+          "events_observed": "unknown",
+          "events": [],
+          "autoplay_permission_observed": "yes",
+          "autoplay_permission_events": [
+            {
+              "type": "audible",
+              "requested": "other",
+              "decision": "allow",
+              "origin": "publisher",
+              "scope_matched": true
+            },
+            {
+              "type": "inaudible",
+              "requested": "other",
+              "decision": "allow",
+              "origin": "publisher",
+              "scope_matched": true
+            }
+          ]
+        },
+        "video_time_advanced_observed": "no"
+      },
+      "after": {
+        "capture_status": "complete",
+        "official_frame_observed": "yes",
+        "embed_observed": "yes",
+        "iframe_load_watch_attached": "yes",
+        "iframe_load_event_after_watch": "no",
+        "embedded_helper_active_observed": "yes",
+        "launch_observations": {
+          "browser_session_configured": "no",
+          "browser_view_attached": "no",
+          "zns_navigation_requested": "yes",
+          "zns_navigation_started": "yes",
+          "zns_navigation_completed": "yes",
+          "zns_navigation_failed": "no"
+        },
+        "observation_phases": [
+          "zns-outer-player-first",
+          "zns-embedded-observed",
+          "zns-embedded-playing",
+          "zns-video-time-advanced"
+        ],
+        "helper_initial_state": {
+          "video_count": 0,
+          "visible_video_count": 0
+        },
+        "video_discovery_events": [
+          {
+            "phase": "zns-video-discovery",
+            "helper_age_ms": 142,
+            "video_count": 1,
+            "visible_video_count": 1,
+            "trigger": "video_inserted",
+            "reason": "none",
+            "video_ever_observed": false
+          }
+        ],
+        "player_state": {
+          "ready": 0,
+          "paused": true,
+          "muted": false,
+          "volume": 1
+        },
+        "media_diagnostics": {
+          "observed": "yes",
+          "network_state": 2,
+          "media_error_code": null,
+          "error_observed": "no",
+          "source_present": true,
+          "rendered": "no",
+          "autoplay": false,
+          "controls": false,
+          "events_observed": "yes",
+          "events": [
+            "loadedmetadata",
+            "loadeddata",
+            "canplay",
+            "play",
+            "playing",
+            "waiting"
+          ],
+          "autoplay_permission_observed": "yes",
+          "autoplay_permission_events": [
+            {
+              "type": "audible",
+              "requested": "other",
+              "decision": "allow",
+              "origin": "publisher",
+              "scope_matched": true
+            },
+            {
+              "type": "inaudible",
+              "requested": "other",
+              "decision": "allow",
+              "origin": "publisher",
+              "scope_matched": true
+            }
+          ]
+        },
+        "video_time_advanced_observed": "yes"
+      },
+      "screenshots": {
+        "before": {
+          "file": "zns-attempt-1-before.png",
+          "status": "captured"
+        },
+        "after": {
+          "file": "zns-attempt-1-after.png",
+          "status": "oversize"
+        }
+      }
+    }
+  ],
+  "frame_lifecycle": {
+    "iframe_load_watch_attached": "yes",
+    "iframe_load_event_after_watch": "no",
+    "embedded_helper_active_observed": "yes"
+  },
+  "harness_limits": {
+    "max_navigation_attempts": 1,
+    "max_recovery_attempts": 0,
+    "max_navigation_window_seconds_per_attempt": 45,
+    "max_log_snapshot_seconds": 6,
+    "max_polls_per_attempt": 15,
+    "poll_interval_seconds": 2,
+    "post_embed_observation_polls": 5
+  },
+  "actions": {
+    "dpad_down_up_dispatched": "yes",
+    "back_dispatched": "yes"
+  },
+  "launch_observations": {
+    "browser_session_configured": "no",
+    "browser_view_attached": "no",
+    "zns_navigation_requested": "yes",
+    "zns_navigation_started": "yes",
+    "zns_navigation_completed": "yes",
+    "zns_navigation_failed": "no"
+  },
+  "diagnostic_continuation": {
+    "mode": "not_used",
+    "additional_passive_observation": "no",
+    "remote_keys_withheld": "no"
+  },
+  "log_capture": "complete",
+  "observation_phases": [
+    "zns-outer-player-first",
+    "zns-embedded-observed",
+    "zns-embedded-playing",
+    "zns-video-time-advanced"
+  ],
+  "player_state": {
+    "ready": 0,
+    "paused": true,
+    "muted": false,
+    "volume": 1
+  },
+  "media_diagnostics": {
+    "observed": "yes",
+    "network_state": 2,
+    "media_error_code": null,
+    "error_observed": "no",
+    "source_present": true,
+    "rendered": "no",
+    "autoplay": false,
+    "controls": false,
+    "events_observed": "yes",
+    "events": [
+      "loadedmetadata",
+      "loadeddata",
+      "canplay",
+      "play",
+      "playing",
+      "waiting"
+    ],
+    "autoplay_permission_observed": "yes",
+    "autoplay_permission_events": [
+      {
+        "type": "audible",
+        "requested": "other",
+        "decision": "allow",
+        "origin": "publisher",
+        "scope_matched": true
+      },
+      {
+        "type": "inaudible",
+        "requested": "other",
+        "decision": "allow",
+        "origin": "publisher",
+        "scope_matched": true
+      }
+    ]
+  },
+  "video_time_advanced_observed": "yes",
+  "diagnostic_success": false,
+  "diagnostic_cause": "not_established",
+  "playback_progression": "yes",
+  "device_acceptance": "not_tested",
+  "classification": "INCONCLUSIVE",
+  "reason": "Required run identity, app state, screenshot, log, or phase evidence is incomplete.",
+  "failure_stage": null,
+  "launch_status": "confirmed",
+  "helper_initiated_playback": false,
+  "live_stream_verified": false,
+  "moving_picture_verified": false,
+  "audio_output_verified": false,
+  "physical_bravia_verified": false,
+  "process_and_data_baseline": {
+    "phase": "warm_navigation",
+    "force_stop_command_succeeded": "not_applicable",
+    "process_stopped_before_navigation": "not_applicable",
+    "process_running_before_navigation": "yes",
+    "process_running_after_navigation": "yes",
+    "same_process_after_navigation": "yes",
+    "process_continuity_during_observation": "yes",
+    "process_observation_sample_count": 9,
+    "process_probe_diagnostic_status": "yes",
+    "provider_navigation_started": "yes",
+    "provider_navigation_completed": "yes",
+    "provider_navigation": {
+      "requested": "yes",
+      "top_level_started": "yes",
+      "top_level_completed": "yes",
+      "top_level_failed": "no"
+    },
+    "post_navigation_media_association": "yes",
+    "process_sampling_limit": "periodic adb pidof probes; a process exit and restart between polls may not be observed",
+    "app_data_clear_command_dispatched": false,
+    "browser_storage_policy": "retained_not_cleared"
+  },
+  "measurement_time_to_first_progress_observed_seconds": 10,
+  "measurement_time_to_first_progress_status": "observed"
+}

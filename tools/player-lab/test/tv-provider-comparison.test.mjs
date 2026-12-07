@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -14,6 +15,32 @@ const znsScript = readFileSync(resolve(process.cwd(), 'scripts/tv-zns-source-fee
 const telesistemaParser = resolve(process.cwd(), 'scripts/tv-telesistema-log-snapshot.py');
 const pairParser = resolve(process.cwd(), 'scripts/tv-provider-comparison-pair.py');
 const processParser = resolve(process.cwd(), 'scripts/tv-provider-process.py');
+const comparisonEvidence = resolve(process.cwd(), 'test/fixtures/provider-comparison-47868224688/evidence/16083241286/google-tv/telesistema/cold_process');
+
+function fp(value) {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+function boundaryFor(timestamp = 1764000004, overrides = {}) {
+  const marker = 'a'.repeat(32);
+  const serial = 'emulator-5554';
+  const tabId = 'abc';
+  const phase = 'cold_process';
+  const navigation = fp(`${Number(1764000000).toFixed(9)}\0${tabId}`);
+  const tab = fp(tabId);
+  const device = fp(serial);
+  const context = {
+    status: 'prepared', marker_id: marker, phase, device_fingerprint: device,
+    navigation_fingerprint: navigation, tab_fingerprint: tab,
+    page_start_epoch: 1764000000,
+    ...overrides,
+  };
+  const markerLine = `  ${timestamp.toFixed(3)} 123 123 I KfTvTestInput: boundary marker=${marker} phase=${phase} device=${device} nav=${navigation} tab=${tab}`;
+  return {context, markerLog: markerLine, serial, args: [
+    '--parse', '--boundary-context-json', JSON.stringify(context), '--marker-log-json', markerLine,
+    '--device-serial', serial, '--expected-phase', phase,
+  ]};
+}
 
 test('API 36 image identity separates essential prerequisites from launcher qualification', () => {
   assert.match(comparison, /environment\.get\("essential_prerequisites_status"\)=="PASS"/);
@@ -168,6 +195,79 @@ test('Telesistema log parsing reports only route-scoped counts and playback-time
   assert.doesNotMatch(parsed.stdout, /pointer_hover_event_count/);
 });
 
+test('actual third-comparison receipt contradiction is repaired without inventing timestamp association', () => {
+  const legacy = JSON.parse(readFileSync(resolve(comparisonEvidence, 'telesistema-passive.json'), 'utf8'));
+  assert.equal(legacy.official_top_level_page_start_count, 2);
+  assert.equal(legacy.provider_navigation.top_level_started, 'no');
+  assert.equal(legacy.provider_navigation.route_page_start_timestamp_count, undefined);
+
+  const raw = [
+    '  1764000000.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
+    '  1764000001.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
+  ].join('\n');
+  const corrected = spawnSync('python3', [telesistemaParser, '--parse'], {input: raw, encoding: 'utf8'});
+  assert.equal(corrected.status, 0, corrected.stderr);
+  const receipt = JSON.parse(corrected.stdout);
+  assert.equal(receipt.official_top_level_page_start_count, 2);
+  assert.equal(receipt.provider_navigation.top_level_started, 'yes');
+  assert.equal(receipt.provider_navigation.route_page_start_timestamp_count, 2);
+  assert.equal(receipt.provider_navigation.requested_navigation_association, 'yes');
+  assert.equal(receipt.provider_navigation.post_navigation_media_association, 'unknown');
+
+  const untimed = spawnSync('python3', [telesistemaParser, '--parse'], {
+    input: '  I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/', encoding: 'utf8',
+  });
+  const unknownAssociation = JSON.parse(untimed.stdout);
+  assert.equal(unknownAssociation.provider_navigation.top_level_started, 'yes');
+  assert.equal(unknownAssociation.provider_navigation.route_page_start_timestamp_count, 0);
+  assert.equal(unknownAssociation.provider_navigation.requested_navigation_association, 'unknown');
+});
+
+test('Telesistema boundary rejects stale, mismatched, duplicated, and incomplete marker evidence', () => {
+  const raw = [
+    '1764000000.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
+    '1764000000.100 123 123 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+    '1764000000.200 123 123 I KfMkIIGV:GvBrowserMedia: browser media metadata tabId=abc title=private',
+    '1764000001.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.0 duration=900.0 rate=1.0',
+    '1764000003.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.0 duration=900.0 rate=1.0',
+    '1764000005.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
+    '1764000007.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=7.0 duration=900.0 rate=1.0',
+  ].join('\n');
+  const boundary = boundaryFor();
+  const parse = (args = boundary.args, input = raw) => {
+    const result = spawnSync('python3', [telesistemaParser, ...args], {input, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const valid = parse();
+  assert.equal(valid.observation_anchor.status, 'verified');
+  assert.equal(valid.browser_media.position_advanced, 'yes');
+
+  const wrongPhaseArgs = [...boundary.args];
+  wrongPhaseArgs[wrongPhaseArgs.indexOf('cold_process')] = 'warm_navigation';
+  assert.equal(parse(wrongPhaseArgs).observation_anchor.status, 'unknown');
+
+  const wrongDeviceArgs = [...boundary.args];
+  wrongDeviceArgs[wrongDeviceArgs.indexOf(boundary.serial)] = 'another-device';
+  assert.equal(parse(wrongDeviceArgs).observation_anchor.validation_reason, 'device_context_mismatch');
+
+  const duplicateArgs = [...boundary.args];
+  const markerIndex = duplicateArgs.indexOf('--marker-log-json') + 1;
+  duplicateArgs[markerIndex] += `\n${boundary.markerLog}`;
+  assert.equal(parse(duplicateArgs).observation_anchor.validation_reason, 'marker_ambiguous');
+
+  const stale = boundaryFor(1764000200);
+  assert.equal(parse(stale.args).observation_anchor.validation_reason, 'marker_stale_for_current_navigation');
+
+  const truncated = spawnSync('python3', [telesistemaParser, ...boundary.args], {
+    input: `${raw}\n${'x'.repeat(100 * 1024)}`, encoding: 'utf8',
+  });
+  const incomplete = JSON.parse(truncated.stdout);
+  assert.equal(incomplete.capture_status, 'truncated');
+  assert.equal(incomplete.observation_anchor.status, 'unknown');
+  assert.equal(incomplete.browser_media.position_advanced, 'unknown');
+});
+
 test('Telesistema post-boundary progression excludes media samples recorded before the pre-dispatch marker', () => {
   const raw = [
     '1764000000.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
@@ -177,7 +277,8 @@ test('Telesistema post-boundary progression excludes media samples recorded befo
     '1764000001.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=0.0 duration=900.0 rate=1.0',
     '1764000003.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=2.0 duration=900.0 rate=1.0',
   ].join('\n');
-  const parsed = spawnSync('python3', [telesistemaParser, '--parse', '--anchor-epoch', '1764000004.000'], {input: raw, encoding: 'utf8'});
+  const boundary = boundaryFor();
+  const parsed = spawnSync('python3', [telesistemaParser, ...boundary.args], {input: raw, encoding: 'utf8'});
   assert.equal(parsed.status, 0, parsed.stderr);
   const receipt = JSON.parse(parsed.stdout);
   assert.equal(receipt.input_phase.at_or_before_pre_dispatch_boundary.position_advanced, 'yes');
@@ -194,7 +295,7 @@ test('Telesistema post-boundary progression excludes media samples recorded befo
     '1764000005.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=2.1 duration=900.0 rate=1.0',
     '1764000007.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=4.2 duration=900.0 rate=1.0',
   ].join('\n');
-  const after = spawnSync('python3', [telesistemaParser, '--parse', '--anchor-epoch', '1764000004.000'], {input: afterBoundary, encoding: 'utf8'});
+  const after = spawnSync('python3', [telesistemaParser, ...boundary.args], {input: afterBoundary, encoding: 'utf8'});
   assert.equal(after.status, 0, after.stderr);
   const postReceipt = JSON.parse(after.stdout);
   assert.equal(postReceipt.input_phase.at_or_before_pre_dispatch_boundary.position_advanced, 'yes');
@@ -212,14 +313,15 @@ test('Telesistema counter resets and incomplete captures remain unknown', () => 
     '1764000004.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=4.0 duration=900.0 rate=1.0',
     '1764000006.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=0.1 duration=900.0 rate=1.0',
   ];
-  const reset = spawnSync('python3', [telesistemaParser, '--parse', '--anchor-epoch', '1764000001.000'], {input: lines.join('\n'), encoding: 'utf8'});
+  const resetBoundary = boundaryFor(1764000001);
+  const reset = spawnSync('python3', [telesistemaParser, ...resetBoundary.args], {input: lines.join('\n'), encoding: 'utf8'});
   assert.equal(reset.status, 0, reset.stderr);
   const resetReceipt = JSON.parse(reset.stdout);
   assert.equal(resetReceipt.input_phase.after_pre_dispatch_boundary.position_counter_reset, 'yes');
   assert.equal(resetReceipt.input_phase.after_pre_dispatch_boundary.position_advanced, 'unknown');
 
   const oversized = `${lines.join('\n')}\n${'x'.repeat(100 * 1024)}`;
-  const truncated = spawnSync('python3', [telesistemaParser, '--parse', '--anchor-epoch', '1764000001.000'], {input: oversized, encoding: 'utf8'});
+  const truncated = spawnSync('python3', [telesistemaParser, ...resetBoundary.args], {input: oversized, encoding: 'utf8'});
   assert.equal(truncated.status, 0, truncated.stderr);
   const truncatedReceipt = JSON.parse(truncated.stdout);
   assert.equal(truncatedReceipt.capture_status, 'truncated');
@@ -387,9 +489,23 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.match(comparison, /force-stop-verified cold process with retained app data/);
   assert.doesNotMatch(comparison, /pm clear/);
   assert.match(telesistemaScript, /KEYCODE_DPAD_RIGHT/);
-  assert.match(telesistemaScript, /adb shell 'log -t KfTvTestInput telesistema_test_dpad_pre_dispatch_boundary; input keyevent KEYCODE_DPAD_RIGHT'/);
-  assert.ok(telesistemaScript.indexOf('KfTvTestInput telesistema_test_dpad_pre_dispatch_boundary') < telesistemaScript.indexOf('input keyevent KEYCODE_DPAD_RIGHT'));
-  assert.match(telesistemaScript, /--anchor-epoch/);
+  assert.match(telesistemaScript, /boundary marker=\$marker_nonce phase=\$marker_phase device=\$marker_device nav=\$marker_nav tab=\$marker_tab/);
+  assert.ok(telesistemaScript.indexOf('boundary marker=$marker_nonce') < telesistemaScript.indexOf('input keyevent KEYCODE_DPAD_RIGHT'));
+  const inputDispatch = telesistemaScript.indexOf('input keyevent KEYCODE_DPAD_RIGHT');
+  const immediateTransportShot = telesistemaScript.indexOf('capture_screenshot after-dpad-immediate');
+  const boundedPostInputPoll = telesistemaScript.indexOf('while (( SECONDS - dpad_started < MAX_POST_DPAD_SECONDS ))');
+  assert.ok(inputDispatch >= 0 && inputDispatch < immediateTransportShot && immediateTransportShot < boundedPostInputPoll);
+  assert.match(telesistemaScript, /"immediately_after_test_dpad","AFTER_DPAD_IMMEDIATE_SCREENSHOT"/);
+  assert.match(telesistemaScript, /"muted":None,"reported_volume":None,"play_pause_state":None/);
+  assert.match(telesistemaScript, /visual indicator is preserved in bounded screenshots for review/);
+  assert.match(telesistemaScript, /--boundary-context-file/);
+  assert.match(znsScript, /prepare-boundary/);
+  assert.match(znsScript, /TV_TRANSPORT_BEFORE_SNAPSHOT/);
+  assert.match(znsScript, /TV_TRANSPORT_AFTER_SNAPSHOT/);
+  assert.match(znsScript, /zns-transport-before-wake/);
+  assert.match(znsScript, /zns-transport-after-wake/);
+  assert.match(znsScript, /browser_session_configured_to_view_attached_ms/);
+  assert.match(znsScript, /browser_view_attached_to_navigation_request_ms/);
   assert.doesNotMatch(telesistemaScript, /position_bucket_advanced_since_passive_snapshot|session_deactivation_delta/);
   assert.match(comparison, /automatic_test_retries/);
   assert.match(comparison, /maximum_uncompressed_evidence_bytes_for_api36_pair_including_relay_duplicate/);

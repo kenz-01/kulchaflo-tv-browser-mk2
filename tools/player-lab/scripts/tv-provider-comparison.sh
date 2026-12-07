@@ -75,7 +75,11 @@ def zns_observation(receipt):
         "raw_harness_playback_progression":receipt.get("playback_progression","unknown"),
         "time_to_first_progress_observed_seconds":receipt.get("measurement_time_to_first_progress_observed_seconds") if progression_eligible and receipt.get("measurement_time_to_first_progress_status")=="observed" else None,
         "time_to_first_progress_status":receipt.get("measurement_time_to_first_progress_status","unknown") if progression_eligible else "unknown",
+        "measurement_time_origin":receipt.get("measurement_time_origin","unknown"),
         "process_and_data_baseline":receipt.get("process_and_data_baseline",{}),
+        "startup_timing_breakdown":receipt.get("startup_timing_breakdown",{}),
+        "transport_observation":receipt.get("transport_observation",{}),
+        "screenshot_metadata":receipt.get("screenshot_metadata",{}),
         "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
     }
 
@@ -92,6 +96,8 @@ def telesistema_observation(receipt):
         "post_navigation_media_association":baseline.get("post_navigation_media_association","unknown"),
         "passive_before_test_dpad":receipt.get("passive_before_test_dpad",{}),
         "after_test_dpad":receipt.get("after_test_dpad",{}),
+        "telesistema_transport_state":receipt.get("telesistema_transport_state",{}),
+        "screenshot_metadata":receipt.get("screenshot_metadata",{}),
         "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
     }
 
@@ -143,8 +149,13 @@ if summary:
         stream.write(f"- Cold app process: stopped before provider navigation; app/browser data cleared: `no`; storage contents: `not inspected`; warm phase requires same process\n")
         for name in ("cold_process","warm_navigation"):
             z=zns_observation(zns[name]); t=telesistema_observation(telesistema[name])
-            stream.write(f"- ZNS `{name}`: harness `{z['harness_completed']}`, comparable `{z['measurement_comparable']}`, route navigation started/completed `{z['provider_navigation_started']}/{z['provider_navigation_completed']}`, process continuity `{z['process_continuity_during_observation']}`, post-navigation media association `{z['post_navigation_media_association']}`, log capture `{z['log_capture']}`, classification `{z['classification']}`, media-time progression `{z['playback_progression']}`, first progression observation `{z['time_to_first_progress_status']}/{z['time_to_first_progress_observed_seconds']}s`\n")
+            stream.write(f"- ZNS `{name}`: harness `{z['harness_completed']}`, comparable `{z['measurement_comparable']}`, route navigation started/completed `{z['provider_navigation_started']}/{z['provider_navigation_completed']}`, process continuity `{z['process_continuity_during_observation']}`, post-navigation media association `{z['post_navigation_media_association']}`, log capture `{z['log_capture']}`, classification `{z['classification']}`, media-time progression `{z['playback_progression']}`, first progression observation `{z['time_to_first_progress_status']}/{z['time_to_first_progress_observed_seconds']}s from `{z.get('measurement_time_origin','unknown')}`; page-start-to-progression `{z['startup_timing_breakdown'].get('page_start_to_first_media_time_progression_ms','unknown')}ms\n")
+            timing=z["startup_timing_breakdown"]; transport=z["transport_observation"]
+            passive=transport.get("passive_player_state") or {}; after_state=transport.get("after_wake_player_state") or {}
+            stream.write(f"  ZNS timing browser setup-to-view `{timing.get('browser_session_configured_to_view_attached_ms','unknown')}ms`, view-to-navigation `{timing.get('browser_view_attached_to_navigation_request_ms','unknown')}ms`, nav-to-page `{timing.get('navigation_request_to_page_start_ms','unknown')}ms`, page-to-outer player `{timing.get('page_start_to_outer_player_ms','unknown')}ms`, outer-to-embedded `{timing.get('outer_player_to_embedded_helper_ms','unknown')}ms`, embedded-to-canplay `{timing.get('embedded_helper_to_canplay_ms','unknown')}ms`, page-to-first media progression `{timing.get('page_start_to_first_media_time_progression_ms','unknown')}ms`. Transport passive paused/muted/reported volume `{passive.get('paused','unknown')}/{passive.get('muted','unknown')}/{passive.get('reported_volume','unknown')}`, after wake `{after_state.get('paused','unknown')}/{after_state.get('muted','unknown')}/{after_state.get('reported_volume','unknown')}`, boundary `{transport.get('boundary_status','unknown')}`, audio output `{transport.get('audio_output','not_tested')}.\n")
             before=t['passive_before_test_dpad']; after=t['after_test_dpad']
+            transport_state=t['telesistema_transport_state']
+            stream.write(f"  Telesistema wake same-tab page reload `{after.get('top_level_route_reload_observed_same_tab','unknown')}`, player-instance reload `{after.get('player_instance_reload_observed','unknown')}`, media-session cycle `{after.get('same_tab_media_session_cycle_observed','unknown')}`, counter reset `{after.get('position_reset_same_tab_after_boundary','unknown')}`, transport screenshots before/after `{transport_state.get('passive_baseline_screenshot','missing')}/{transport_state.get('immediate_after_wake_screenshot','missing')}`, player mute/volume/play-pause `{transport_state.get('muted','unknown')}/{transport_state.get('reported_volume','unknown')}/{transport_state.get('play_pause_state','unknown')}`.\n")
             stream.write(f"- Telesistema `{name}`: harness `{t['harness_status']}`, comparable `{t['measurement_comparable']}`, route navigation started/completed `{t['provider_navigation_started']}/{t['provider_navigation_completed']}`, process continuity `{t['process_continuity_during_observation']}`, post-navigation media association `{t['post_navigation_media_association']}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after pre-dispatch boundary `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_boundary','unknown')}`, counter reset before/after boundary `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_boundary','unknown')}`\n")
         stream.write(f"- Diagnostic execution: `{report['diagnostic_execution_status']}`; overall harness: `{report['harness_status']}`; image qualification: `{image_qualification}`; launcher qualification: `{launcher_qualification}`\n")
         stream.write(f"- Artifacts: `{report['uploaded_artifacts']}`; retries: `0`\n")

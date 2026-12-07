@@ -1,0 +1,381 @@
+{
+  "run_id": 47868224688,
+  "run_attempt": 1,
+  "head": "d897cb2a3c0324aee880cd0f7277a00058be2c0d",
+  "base": "f1bdb4ec436c62db5dc6692adead1a8e19c88266",
+  "artifact_expires_at_utc": "2026-12-08T16:52:00Z",
+  "artifacts": [
+    {
+      "id": 16083241286,
+      "name": "tv-cloud-emulator-provider-comparison",
+      "archive_path": "source-artifacts/16083241286-tv-cloud-emulator-provider-comparison.zip",
+      "size_bytes": 460818,
+      "sha256": "092d813f9a837facf7a1e955dd85d1ba69326d45a82bd51e56a308762869917f",
+      "entries": [
+        {
+          "path": "environment.json",
+          "size_bytes": 3313,
+          "sha256": "4731d5b9bc0d2165504355f180909147ea5db0fa7ea1c2f6a035f59ab532839e"
+        },
+        {
+          "path": "google-tv/neutral/after-back.png",
+          "size_bytes": 170219,
+          "sha256": "51cfdbc47fb3a4fffba53655d669f7cbef3bf7ea24e168b855d6f65c77336c14"
+        },
+        {
+          "path": "google-tv/environment.json",
+          "size_bytes": 3320,
+          "sha256": "6a923692b2a4ba5df2f5acff780c7382ca22c488780afaeb0662096a1352e267"
+        },
+        {
+          "path": "google-tv/neutral/after-dpad.png",
+          "size_bytes": 12966,
+          "sha256": "8580ff00ba677a378db7f1f58b5d5b56e0201b0af23e7bedf1d35411f87ef34e"
+        },
+        {
+          "path": "google-tv/neutral/app-state.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/neutral/initial.png",
+          "size_bytes": 17180,
+          "sha256": "2576f1ce376281b13456008daf051953e58bdf33337cb604fc83b7caab0d284a"
+        },
+        {
+          "path": "google-tv/neutral/navigation-observation.json",
+          "size_bytes": 173,
+          "sha256": "1eb6bf4984b1a4bb3b2439be87fff38725b8b18d038fbf2c3bd7e0da06023bd6"
+        },
+        {
+          "path": "google-tv/neutral/qualification.json",
+          "size_bytes": 1427,
+          "sha256": "e7df16dba31c4d5ed89178499f79740ede966790e99f6c69e07dc0e8edf47f75"
+        },
+        {
+          "path": "google-tv/neutral/qualification.txt",
+          "size_bytes": 569,
+          "sha256": "d0a0adde973b0e128025967ba69d2067aaf7e3c311e6c844114c564cf5a3704a"
+        },
+        {
+          "path": "google-tv/source-comparison-summary.json",
+          "size_bytes": 17356,
+          "sha256": "ed5505f5b1cbdfc7050facc64f921d94af24e8915ff16105eb70998a2658f16f"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/app-state-after-back.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/app-state-after-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/app-state-before-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/app-state-launch.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-after-back.json",
+          "size_bytes": 1802,
+          "sha256": "bf746d7f2d10680b28d76e5a170be40f327aa30f7734f8039c3d075c133cf490"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-after-dpad.json",
+          "size_bytes": 1933,
+          "sha256": "a87ff4ee60c78c351df33c41b7e9414e672b38086f09cd74b0a1c9b6da23cb78"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-before-dpad.png",
+          "size_bytes": 10608,
+          "sha256": "b2779f93431d3d7a185ae67758daa4e5da59b639788cbf2dc03e5c99b6d0a354"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-diagnostic-receipt.json",
+          "size_bytes": 6260,
+          "sha256": "a5d2b55ae84f27a5dd47ebe77984c4f9f7ad1e70c66f5fc439cb64bd0e8b047a"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-initial.png",
+          "size_bytes": 18345,
+          "sha256": "781c11aef2f69e094fca5a609a0ab87c7a76bdf8d528a6d9e77dcb93dbb1408d"
+        },
+        {
+          "path": "google-tv/telesistema/cold_process/telesistema-passive.json",
+          "size_bytes": 1801,
+          "sha256": "bcc6ea09a4eeb4e740e7e0647a9abd151c66582cc5eeb8a3fd4f8765018cbd61"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/app-state-after-back.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/app-state-after-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/app-state-before-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/app-state-launch.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/telesistema-after-back.json",
+          "size_bytes": 1802,
+          "sha256": "cc1c2a8993ba0342de88d25b4166ab3613c81fb60cf750fb4bb47490df1f40f3"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/telesistema-after-dpad.json",
+          "size_bytes": 1933,
+          "sha256": "6cfef5694d75cc2df75704e32c971e56920c720081aa87a1949e688cab9e83e3"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/telesistema-diagnostic-receipt.json",
+          "size_bytes": 6265,
+          "sha256": "73257d032ec8fd71c1cee3995004d96bb0d475d49df0b591e976358401eb0866"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/telesistema-initial.png",
+          "size_bytes": 12384,
+          "sha256": "29034f7a9324613bad00c80e26827c854698e602d49c842f9344cdb5aa0f05e9"
+        },
+        {
+          "path": "google-tv/telesistema/warm_navigation/telesistema-passive.json",
+          "size_bytes": 1802,
+          "sha256": "cc1c2a8993ba0342de88d25b4166ab3613c81fb60cf750fb4bb47490df1f40f3"
+        },
+        {
+          "path": "google-tv/zns/cold_process/zns-after-launch.png",
+          "size_bytes": 17253,
+          "sha256": "98fdea14abedced49cda9c8aa6703cb7f0855f795f3780b02aeca59a657e358c"
+        },
+        {
+          "path": "google-tv/zns/cold_process/zns-diagnostic-receipt.json",
+          "size_bytes": 10313,
+          "sha256": "86fda638f7474a90e0acb839c9131faa129f5b52adebbe1551ed50ff1a2e3437"
+        },
+        {
+          "path": "google-tv/zns/warm_navigation/zns-after-launch.png",
+          "size_bytes": 17533,
+          "sha256": "10255f70f81183f30ee6a21a00f50d23bbec1051281f9c998061d5366e52eb90"
+        },
+        {
+          "path": "google-tv/zns/warm_navigation/zns-diagnostic-receipt.json",
+          "size_bytes": 10726,
+          "sha256": "d5500c3fc4ae3c9a0eb59d3b1492863579c231b4a496980b7b528f73d55adddd"
+        },
+        {
+          "path": "neutral/after-back.png",
+          "size_bytes": 170461,
+          "sha256": "6d9281198f55d9ad320faefef4b4a7e3f0a0efeb8144c1cc5a3183964478b94a"
+        },
+        {
+          "path": "neutral/after-dpad.png",
+          "size_bytes": 41650,
+          "sha256": "d7289314852d1cfefddac2eed7cd6d89fcbad1137e9b21fd3688f1823405b352"
+        },
+        {
+          "path": "neutral/app-state.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "neutral/initial.png",
+          "size_bytes": 17180,
+          "sha256": "2576f1ce376281b13456008daf051953e58bdf33337cb604fc83b7caab0d284a"
+        },
+        {
+          "path": "neutral/navigation-observation.json",
+          "size_bytes": 173,
+          "sha256": "1eb6bf4984b1a4bb3b2439be87fff38725b8b18d038fbf2c3bd7e0da06023bd6"
+        },
+        {
+          "path": "neutral/qualification.json",
+          "size_bytes": 1427,
+          "sha256": "e7df16dba31c4d5ed89178499f79740ede966790e99f6c69e07dc0e8edf47f75"
+        },
+        {
+          "path": "neutral/qualification.txt",
+          "size_bytes": 569,
+          "sha256": "d0a0adde973b0e128025967ba69d2067aaf7e3c311e6c844114c564cf5a3704a"
+        },
+        {
+          "path": "source-comparison-summary.json",
+          "size_bytes": 39399,
+          "sha256": "1157a8b98811e4398440b061e8c95460fb8b357e8e24d330d99f7b7e376994ef"
+        },
+        {
+          "path": "telesistema/cold_process/app-state-after-back.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/cold_process/app-state-after-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/cold_process/app-state-before-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/cold_process/app-state-launch.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/cold_process/telesistema-after-back.json",
+          "size_bytes": 1802,
+          "sha256": "5316d2e96d9c87b6e68425739610885ecebcb7b990d04d6e0d0f2369d1decd77"
+        },
+        {
+          "path": "telesistema/cold_process/telesistema-after-dpad.json",
+          "size_bytes": 1933,
+          "sha256": "a87ff4ee60c78c351df33c41b7e9414e672b38086f09cd74b0a1c9b6da23cb78"
+        },
+        {
+          "path": "telesistema/cold_process/telesistema-diagnostic-receipt.json",
+          "size_bytes": 6263,
+          "sha256": "fbee190c7c8aed24999a3fb59f17cd8b0e02d07fc32d26a862965bacc705b32b"
+        },
+        {
+          "path": "telesistema/cold_process/telesistema-initial.png",
+          "size_bytes": 18345,
+          "sha256": "781c11aef2f69e094fca5a609a0ab87c7a76bdf8d528a6d9e77dcb93dbb1408d"
+        },
+        {
+          "path": "telesistema/cold_process/telesistema-passive.json",
+          "size_bytes": 1802,
+          "sha256": "5316d2e96d9c87b6e68425739610885ecebcb7b990d04d6e0d0f2369d1decd77"
+        },
+        {
+          "path": "telesistema/warm_navigation/app-state-after-back.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/warm_navigation/app-state-after-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/warm_navigation/app-state-before-dpad.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/warm_navigation/app-state-launch.json",
+          "size_bytes": 295,
+          "sha256": "664d64041c1d25e24f088b8514ccc6f2866e0cea787787d51d3d697d37dc1f43"
+        },
+        {
+          "path": "telesistema/warm_navigation/telesistema-after-dpad.json",
+          "size_bytes": 1933,
+          "sha256": "6cfef5694d75cc2df75704e32c971e56920c720081aa87a1949e688cab9e83e3"
+        },
+        {
+          "path": "telesistema/warm_navigation/telesistema-after-back.json",
+          "size_bytes": 1804,
+          "sha256": "edfe621347804c6894516d30b313ff9d35a4ee97e61022cfabcf17a50b7fe3e8"
+        },
+        {
+          "path": "telesistema/warm_navigation/telesistema-diagnostic-receipt.json",
+          "size_bytes": 6266,
+          "sha256": "e9fa2583a24756b26088bb17e847cacb70e2dea318d7d02d85c1f713eda78a69"
+        },
+        {
+          "path": "telesistema/warm_navigation/telesistema-initial.png",
+          "size_bytes": 16405,
+          "sha256": "9e38d743594c1eb4b608ff9645457420721cd2a0ff5cc65687f20af71312f604"
+        },
+        {
+          "path": "telesistema/warm_navigation/telesistema-passive.json",
+          "size_bytes": 1802,
+          "sha256": "dbd214114f90f598769124e6555a8c5a8d67b65cfc70940659c79902eb6cd679"
+        },
+        {
+          "path": "zns/cold_process/zns-after-launch.png",
+          "size_bytes": 17253,
+          "sha256": "98fdea14abedced49cda9c8aa6703cb7f0855f795f3780b02aeca59a657e358c"
+        },
+        {
+          "path": "zns/cold_process/zns-diagnostic-receipt.json",
+          "size_bytes": 10313,
+          "sha256": "e211c9f0f0f9cc83a06b099543caf9a53f89fd93757b48df57ef52396f74246e"
+        },
+        {
+          "path": "zns/warm_navigation/zns-after-launch.png",
+          "size_bytes": 17533,
+          "sha256": "10255f70f81183f30ee6a21a00f50d23bbec1051281f9c998061d5366e52eb90"
+        },
+        {
+          "path": "zns/warm_navigation/zns-diagnostic-receipt.json",
+          "size_bytes": 10438,
+          "sha256": "8172e0891a52d21b5a3c13f91a6043eaeb79aa924483eef726e5b8c231827c55"
+        }
+      ]
+    },
+    {
+      "id": 16083101397,
+      "name": "tv-cloud-emulator-zns",
+      "archive_path": "source-artifacts/16083101397-tv-cloud-emulator-zns.zip",
+      "size_bytes": 9507,
+      "sha256": "c792d615950b99d4412c387d48b874ea3623a4b9b55ca46bc2d14e9684143b6f",
+      "entries": [
+        {
+          "path": "zns-diagnostic-receipt.json",
+          "size_bytes": 10313,
+          "sha256": "e211c9f0f0f9cc83a06b099543caf9a53f89fd93757b48df57ef52396f74246e"
+        },
+        {
+          "path": "zns-after-launch.png",
+          "size_bytes": 17253,
+          "sha256": "98fdea14abedced49cda9c8aa6703cb7f0855f795f3780b02aeca59a657e358c"
+        }
+      ]
+    },
+    {
+      "id": 16081249245,
+      "name": "tv-cloud-emulator-provider-comparison-navigation-attempts",
+      "archive_path": "source-artifacts/16081249245-tv-cloud-emulator-provider-comparison-navigation-attempts.zip",
+      "size_bytes": 29486,
+      "sha256": "710dbbcdbbf55fd2c6462011ab378daa0e2399c0516adae3982646f3ecad5071",
+      "entries": [
+        {
+          "path": "google-tv/zns/cold_process/navigation-attempts/zns-attempt-1-before.png",
+          "size_bytes": 17253,
+          "sha256": "98fdea14abedced49cda9c8aa6703cb7f0855f795f3780b02aeca59a657e358c"
+        },
+        {
+          "path": "google-tv/zns/warm_navigation/navigation-attempts/zns-attempt-1-before.png",
+          "size_bytes": 17533,
+          "sha256": "10255f70f81183f30ee6a21a00f50d23bbec1051281f9c998061d5366e52eb90"
+        },
+        {
+          "path": "zns/cold_process/navigation-attempts/zns-attempt-1-before.png",
+          "size_bytes": 17253,
+          "sha256": "98fdea14abedced49cda9c8aa6703cb7f0855f795f3780b02aeca59a657e358c"
+        },
+        {
+          "path": "zns/warm_navigation/navigation-attempts/zns-attempt-1-before.png",
+          "size_bytes": 17533,
+          "sha256": "10255f70f81183f30ee6a21a00f50d23bbec1051281f9c998061d5366e52eb90"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+KULCHA FLO TV — NEUTRAL TV EMULATOR QUALIFICATION
+commit=d897cb2a3c0324aee880cd0f7277a00058be2c0d
+selected_profile=qualification
+virtual_harness_status=PASS
+failure_observation=none
+failure_stage=final_checks
+android_tv_boot=yes
+abi_x86_64=yes
+leanback_feature=yes
+apk_install=yes
+app_launch=confirmed
+neutral_navigation=completed
+initial_screenshot=captured
+dpad_down_up_dispatched=yes
+screenshot_after_dpad=captured
+back_key_dispatched=yes
+screenshot_after_back=captured
+playback_progression=not_tested
+audio_output=not_tested
+physical_bravia_acceptance=not_tested

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -399,6 +400,8 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
     top_level_page_completed: 'yes',
     top_level_page_failed: 'no',
     top_level_page_start_count: 1,
+    top_level_page_start_timestamp_count: 1,
+    route_start_timestamp_association: 'yes',
     helper_phase_bound_to_current_navigation: 'yes',
   });
   assert.deepEqual(report.launch_observations, {
@@ -409,6 +412,14 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
     zns_navigation_completed: 'yes',
     zns_navigation_failed: 'no',
   });
+  assert.equal(report.timing_breakdown.status, 'observed');
+  assert.equal(report.timing_breakdown.browser_session_configured_to_view_attached_ms, 1);
+  assert.equal(report.timing_breakdown.browser_view_attached_to_navigation_request_ms, null);
+  assert.equal(report.timing_breakdown.navigation_request_to_page_start_ms, null);
+  assert.equal(report.timing_breakdown.page_start_to_outer_player_ms, 2);
+  assert.equal(report.timing_breakdown.outer_player_to_embedded_helper_ms, 1);
+  assert.equal(report.timing_breakdown.embedded_helper_to_loadedmetadata_ms, null);
+  assert.equal(report.timing_breakdown.page_start_to_first_media_time_progression_ms, 4);
   assert.doesNotMatch(result.stdout, /private|secret|example\.invalid/);
 
   const incomplete = spawnSync('python3', [logTool, '--parse'], {
@@ -428,6 +439,79 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
   });
   assert.equal(JSON.parse(oversized.stdout).capture_status, 'truncated');
   assert.doesNotMatch(oversized.stdout, /hidden/);
+});
+
+test('ZNS launch timing retains the first timestamped event after an earlier untimed log line', () => {
+  const input = [
+    'I KfMkIIGV:GvTabs: session configured tabId=abc url=https://znsbahamas.com/',
+    '1764000000.000 1234 1234 I KfMkIIGV:GvTabs: session configured tabId=abc url=https://znsbahamas.com/',
+    '1764000000.010 1234 1234 I KfMkIIGV:GvTabs: tab activated id=abc url=https://znsbahamas.com/',
+    '1764000000.020 1234 1234 I KfMkIIGV:GvTabs: tab created tabId=abc url=https://znsbahamas.com/',
+    '1764000000.030 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+  ].join('\n');
+  const result = spawnSync('python3', [logTool, '--parse'], {input, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.timing_breakdown.browser_session_configured_to_view_attached_ms, 10);
+  assert.equal(report.timing_breakdown.browser_view_attached_to_navigation_request_ms, 10);
+  assert.equal(report.timing_breakdown.navigation_request_to_page_start_ms, 10);
+});
+
+test('ZNS passive transport state and post-wake media time use an exact phase/device/navigation/tab boundary', () => {
+  const serial = 'emulator-5554';
+  const marker = 'b'.repeat(32);
+  const raw = [
+    '1764000000.000 1234 1234 I KfMkIIGV:GvTabs: session configured tabId=abc url=https://znsbahamas.com/',
+    '1764000000.001 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+    '1764000000.002 1234 1234 I KfMkIIGV:GvNav: page stop tabId=abc success=true url=https://znsbahamas.com/',
+    '1764000000.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000001.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.0 duration=900.0 rate=1.0',
+    '1764000003.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.0 duration=900.0 rate=1.0',
+    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns media event=play ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000005.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.1 duration=900.0 rate=1.0',
+    '1764000007.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
+  ].join('\n');
+  const passive = spawnSync('python3', [logTool, '--parse'], {input: raw, encoding: 'utf8'});
+  assert.equal(passive.status, 0, passive.stderr);
+  const markerContext = spawnSync('python3', [logTool, 'prepare-boundary', '--phase', 'cold_process',
+    '--device-serial', serial, '--marker-id', marker], {input: passive.stdout, encoding: 'utf8'});
+  assert.equal(markerContext.status, 0, markerContext.stderr);
+  const context = JSON.parse(markerContext.stdout);
+  assert.equal(context.status, 'prepared');
+  const hash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+  const markerLine = `  1764000004.000 5678 5678 I KfTvTestInput: boundary marker=${marker} phase=cold_process device=${hash(serial)} nav=${context.navigation_fingerprint} tab=${context.tab_fingerprint}`;
+  const args = ['--parse', '--boundary-context-json', JSON.stringify(context), '--marker-log-json', markerLine,
+    '--device-serial', serial, '--expected-phase', 'cold_process'];
+  const parsed = spawnSync('python3', [logTool, ...args], {input: raw, encoding: 'utf8'});
+  assert.equal(parsed.status, 0, parsed.stderr);
+  const report = JSON.parse(parsed.stdout);
+  assert.equal(report.transport_observation.boundary_status, 'verified');
+  assert.equal(report.transport_observation.device_navigation_tab_binding, 'verified');
+  assert.equal(report.transport_observation.exact_input_delivery_time_observed, false);
+  assert.deepEqual(report.transport_observation.passive_player_state, {
+    ready: 4, paused: true, muted: true, volume: 1,
+  });
+  assert.deepEqual(report.transport_observation.after_wake_player_state, {
+    ready: 4, paused: false, muted: false, volume: 0.75,
+  });
+  assert.equal(report.transport_observation.after_wake_player_state_tab_association, 'unknown');
+  assert.equal(report.transport_observation.media_time_samples_after_boundary, 2);
+  assert.equal(report.transport_observation.media_time_advanced_after_boundary, 'yes');
+  assert.equal(report.transport_observation.audio_output, 'not_tested');
+  assert.equal(report.timing_breakdown.page_start_to_first_media_time_progression_ms, null);
+  assert.doesNotMatch(parsed.stdout, /znsbahamas\.com/);
+
+  const wrongDevice = spawnSync('python3', [logTool, ...args.map((value) => value === serial ? 'another-device' : value)], {input: raw, encoding: 'utf8'});
+  assert.equal(JSON.parse(wrongDevice.stdout).transport_observation.boundary_status, 'unknown');
+  const duplicateArgs = [...args];
+  duplicateArgs[duplicateArgs.indexOf('--marker-log-json') + 1] += `\n${markerLine}`;
+  assert.equal(JSON.parse(spawnSync('python3', [logTool, ...duplicateArgs], {input: raw, encoding: 'utf8'}).stdout)
+    .transport_observation.boundary_validation_reason, 'marker_ambiguous');
+  const truncated = spawnSync('python3', [logTool, ...args], {input: `${raw}\n${'x'.repeat(70 * 1024)}`, encoding: 'utf8'});
+  const incomplete = JSON.parse(truncated.stdout);
+  assert.equal(incomplete.capture_status, 'truncated');
+  assert.equal(incomplete.transport_observation.boundary_status, 'unknown');
+  assert.equal(incomplete.transport_observation.media_time_advanced_after_boundary, 'unknown');
 });
 
 test('ZNS progression is not attributed to a new route when helper progress predates its page start', () => {
@@ -483,7 +567,7 @@ test('log capture keeps navigation evidence older than a fixed 500-line tail', (
 set -eu
 case "$*" in
   "shell pidof com.kulchaflo.tv.mk2.gv") printf '412\\n' ;;
-  "logcat -d --pid 412")
+  "logcat -d -v epoch --pid 412")
     printf '%s\\n' '11-14 12:00:00.000 412 412 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/'
     for i in {1..600}; do printf '%s\\n' "11-14 12:00:00.001 412 412 I KfMkIIGV:GvMedia: unrelated diagnostic $i"; done
     ;;

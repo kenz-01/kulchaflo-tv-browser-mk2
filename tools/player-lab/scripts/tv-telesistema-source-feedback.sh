@@ -15,16 +15,19 @@ MAX_SCREENSHOT_BYTES=$((1024 * 1024))
 if [[ "${TV_MAX_SCREENSHOT_BYTES:-}" =~ ^[0-9]+$ ]]; then MAX_SCREENSHOT_BYTES=$TV_MAX_SCREENSHOT_BYTES; fi
 
 mkdir -p "$REPORT_DIR"
+SCREENSHOT_METADATA_DIR="$REPORT_DIR/screenshot-metadata"
+mkdir -p "$SCREENSHOT_METADATA_DIR"
 export TV_TEST_PROFILE=telesistema
 BOOT=unknown ABI=unknown LEANBACK=unknown INSTALL=unknown LAUNCH=unknown
 DPAD_ACTION=not_sent BACK_ACTION=not_sent
-INITIAL_SCREENSHOT=missing BEFORE_DPAD_SCREENSHOT=missing AFTER_DPAD_SCREENSHOT=missing AFTER_BACK_SCREENSHOT=missing
+INITIAL_SCREENSHOT=missing BEFORE_DPAD_SCREENSHOT=missing AFTER_DPAD_IMMEDIATE_SCREENSHOT=missing
+AFTER_DPAD_SCREENSHOT=missing AFTER_BACK_SCREENSHOT=missing
 PASSIVE_SNAPSHOT='{}' AFTER_DPAD_SNAPSHOT='{}' AFTER_BACK_SNAPSHOT='{}'
 STARTUP_WAIT_SECONDS=0 POST_DPAD_WAIT_SECONDS=0
 FAILURE_STAGE=preflight
 PROCESS_BEFORE=unknown PROCESS_AFTER=unknown PROCESS_ID_STABLE=unknown PROCESS_PID_BEFORE=
 PROCESS_PID_EXPECTED= PROCESS_CONTINUITY_STATUS=yes PROCESS_SAMPLE_COUNT=0 PROCESS_DIAGNOSTIC_STATUS=success PROCESS_MONITOR_ENABLED=no FORCE_STOP_STATUS=unknown
-TEST_DPAD_ANCHOR_EPOCH=unknown
+BOUNDARY_CONTEXT_FILE="$REPORT_DIR/telesistema-boundary-context.json"
 
 read_process_state() {
   local decoded
@@ -47,12 +50,15 @@ observe_process() {
 }
 
 capture_screenshot() {
-  local label="$1" remote="/sdcard/kf-telesistema-$1.png" path="$REPORT_DIR/telesistema-$1.png" size=0 status=missing
+  local label="$1" remote="/sdcard/kf-telesistema-$1.png" path="$REPORT_DIR/telesistema-$1.png"
+  local raw="$REPORT_DIR/.telesistema-$1-capture.png" metadata="$SCREENSHOT_METADATA_DIR/telesistema-$1.json" status=missing
   if [[ "${TV_CAPTURE_SCREENSHOTS:-yes}" == no ]]; then
     status=not_requested
+    printf '{"status":"not_requested","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
     case "$label" in
       initial) INITIAL_SCREENSHOT=$status ;;
       before-dpad) BEFORE_DPAD_SCREENSHOT=$status ;;
+      after-dpad-immediate) AFTER_DPAD_IMMEDIATE_SCREENSHOT=$status ;;
       after-dpad) AFTER_DPAD_SCREENSHOT=$status ;;
       after-back) AFTER_BACK_SCREENSHOT=$status ;;
       *) return 1 ;;
@@ -60,20 +66,21 @@ capture_screenshot() {
     return 0
   fi
   if timeout 8 adb shell screencap -p "$remote" >/dev/null 2>&1 \
-    && timeout 8 adb pull "$remote" "$path" >/dev/null 2>&1 && [[ -s "$path" ]]; then
-    size=$(stat -c '%s' "$path" 2>/dev/null || printf '0')
-    if [[ "$size" =~ ^[0-9]+$ ]] && (( size <= MAX_SCREENSHOT_BYTES )); then
+    && timeout 8 adb pull "$remote" "$raw" >/dev/null 2>&1 && [[ -s "$raw" ]]; then
+    if java tools/player-lab/scripts/tv-screenshot-bound.java "$raw" "$path" "$MAX_SCREENSHOT_BYTES" "$metadata" >/dev/null 2>&1; then
       status=captured
     else
-      rm -f "$path"
-      status=oversize
+      status=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status","oversize"))' "$metadata" 2>/dev/null || printf 'missing')
+      [[ "$status" == oversize || "$status" == invalid ]] || status=missing
     fi
   else
-    rm -f "$path"
+    printf '{"status":"missing","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
   fi
+  rm -f "$raw"
   case "$label" in
     initial) INITIAL_SCREENSHOT=$status ;;
     before-dpad) BEFORE_DPAD_SCREENSHOT=$status ;;
+    after-dpad-immediate) AFTER_DPAD_IMMEDIATE_SCREENSHOT=$status ;;
     after-dpad) AFTER_DPAD_SCREENSHOT=$status ;;
     after-back) AFTER_BACK_SCREENSHOT=$status ;;
     *) return 1 ;;
@@ -90,7 +97,8 @@ capture_snapshot() {
   local label="$1" destination="$REPORT_DIR/telesistema-$1.json" snapshot='{}' anchor="${2:-}"
   observe_process
   if [[ -n "$anchor" ]]; then
-    snapshot=$(timeout 9 python3 tools/player-lab/scripts/tv-telesistema-log-snapshot.py capture --anchor-epoch "$anchor" 2>/dev/null || true)
+    snapshot=$(timeout 9 python3 tools/player-lab/scripts/tv-telesistema-log-snapshot.py capture \
+      --boundary-context-file "$anchor" --expected-phase "$COMPARISON_PHASE" 2>/dev/null || true)
   else
     snapshot=$(timeout 9 python3 tools/player-lab/scripts/tv-telesistema-log-snapshot.py capture 2>/dev/null || true)
   fi
@@ -135,6 +143,20 @@ def read_json(path):
     except (OSError, ValueError):
         return {}
 
+def screenshot_metadata():
+    result={}
+    directory=os.path.join(report_dir,"screenshot-metadata")
+    for label in ("initial","before-dpad","after-dpad-immediate","after-dpad","after-back"):
+        value=read_json(os.path.join(directory,"telesistema-"+label+".json"))
+        if not value: continue
+        clean={"status":value.get("status") if value.get("status") in {"captured","missing","oversize","invalid","not_requested"} else "unknown",
+               "format":"PNG","downscaled":value.get("downscaled") is True}
+        for key in ("input_bytes","stored_bytes","original_width","original_height","stored_width","stored_height"):
+            number=value.get(key)
+            clean[key]=number if isinstance(number,int) and not isinstance(number,bool) and 0 <= number <= 100000000 else None
+        result[label]=clean
+    return result
+
 report_dir=os.environ["TV_REPORT_DIR"]
 passive=read_json(os.path.join(report_dir,"telesistema-passive.json"))
 after_dpad=read_json(os.path.join(report_dir,"telesistema-after-dpad.json"))
@@ -172,6 +194,7 @@ input_phase=after_dpad.get("input_phase",{})
 input_before=input_phase.get("at_or_before_pre_dispatch_boundary",{}) if isinstance(input_phase,dict) else {}
 input_after=input_phase.get("after_pre_dispatch_boundary",{}) if isinstance(input_phase,dict) else {}
 after_dpad_media=after_dpad.get("browser_media",{})
+after_boundary=after_dpad.get("after_pre_dispatch_boundary",{})
 report={
   "schema_version":1,
   "receipt_finalized":True,
@@ -185,8 +208,9 @@ report={
   "process_and_data_baseline":phase_data,
   "app_state":{name:read_json(os.path.join(report_dir,"app-state-"+name+".json")) for name in ("launch","before-dpad","after-dpad","after-back")},
   "actions":{"test_input":"adb KEYCODE_DPAD_RIGHT","test_input_sent":os.environ.get("TV_DPAD_ACTION","not_sent"),"back_sent":os.environ.get("TV_BACK_ACTION","not_sent"),"app_generated_hover_is_separate":True},
-  "time_limits":{"passive_startup_seconds":45,"passive_startup_observed_seconds":int(os.environ.get("TV_STARTUP_WAIT_SECONDS","0")),"post_dpad_observation_seconds":16,"post_dpad_observed_seconds":int(os.environ.get("TV_POST_DPAD_WAIT_SECONDS","0")),"poll_interval_seconds":2,"maximum_screenshots_bytes_each":int(os.environ.get("TV_MAX_SCREENSHOT_BYTES","1048576")) if os.environ.get("TV_MAX_SCREENSHOT_BYTES","1048576").isdigit() else 1048576,"automatic_navigation_retries":0},
-  "screenshots":{name:os.environ.get("TV_"+key,"missing") for name,key in (("after_launch","INITIAL_SCREENSHOT"),("before_test_dpad","BEFORE_DPAD_SCREENSHOT"),("after_test_dpad","AFTER_DPAD_SCREENSHOT"),("after_back","AFTER_BACK_SCREENSHOT"))},
+  "time_limits":{"passive_startup_seconds":45,"passive_startup_observed_seconds":int(os.environ.get("TV_STARTUP_WAIT_SECONDS","0")),"post_dpad_observation_seconds":16,"immediate_post_dpad_screenshot":"captured directly after adb input command returns; exact key delivery time is not observed","post_dpad_observed_seconds":int(os.environ.get("TV_POST_DPAD_WAIT_SECONDS","0")),"poll_interval_seconds":2,"maximum_screenshots_bytes_each":int(os.environ.get("TV_MAX_SCREENSHOT_BYTES","1048576")) if os.environ.get("TV_MAX_SCREENSHOT_BYTES","1048576").isdigit() else 1048576,"automatic_navigation_retries":0},
+  "screenshots":{name:os.environ.get("TV_"+key,"missing") for name,key in (("after_launch","INITIAL_SCREENSHOT"),("before_test_dpad","BEFORE_DPAD_SCREENSHOT"),("immediately_after_test_dpad","AFTER_DPAD_IMMEDIATE_SCREENSHOT"),("after_test_dpad_observation","AFTER_DPAD_SCREENSHOT"),("after_back","AFTER_BACK_SCREENSHOT"))},
+  "screenshot_metadata":screenshot_metadata(),
   "passive_before_test_dpad":{
     "capture_status":passive.get("capture_status","incomplete"),
     "official_page_started":observed(passive.get("official_top_level_page_start_count"),passive.get("capture_status")),
@@ -200,7 +224,8 @@ report={
     "time_to_first_progression_ms":before_media.get("time_to_first_progression_ms"),
     "app_generated_hover":passive.get("app_generated_telesistema_hover",{}),
   },
-  "after_test_dpad":{"capture_status":after_dpad.get("capture_status","incomplete"),"anchor":after_dpad.get("observation_anchor",{}),"top_level_page_start_count_after_boundary":input_after.get("top_level_page_start_count"),"top_level_page_stop_count_after_boundary":input_after.get("top_level_page_stop_count"),"position_sample_count_after_boundary":input_after.get("position_sample_count"),"position_advanced_after_boundary":phase_status(input_after.get("position_advanced")),"position_counter_reset_after_boundary":phase_status(input_after.get("position_counter_reset")),"time_to_first_position_ms_after_boundary":input_after.get("time_to_first_position_ms_after_boundary"),"time_to_first_progression_ms_after_boundary":input_after.get("time_to_first_progression_ms_after_boundary"),"position_advanced_at_or_before_boundary_in_same_capture":phase_status(input_before.get("position_advanced")),"media_session_event_counts_after_boundary":{"activated":count(after_dpad_media.get("session_activated_count")),"deactivated":count(after_dpad_media.get("session_deactivated_count")),"play":count(after_dpad_media.get("play_count"))},"app_generated_hover":after_dpad.get("app_generated_telesistema_hover",{})},
+  "after_test_dpad":{"capture_status":after_dpad.get("capture_status","incomplete"),"anchor":after_dpad.get("observation_anchor",{}),"top_level_page_start_count_after_boundary":input_after.get("top_level_page_start_count"),"top_level_page_stop_count_after_boundary":input_after.get("top_level_page_stop_count"),"top_level_route_reload_observed_same_tab":phase_status(after_boundary.get("top_level_route_reload_observed_same_tab")),"player_instance_reload_observed":after_boundary.get("player_instance_reload_observed","unknown"),"embedded_frame_reload_observed":after_boundary.get("embedded_frame_reload_observed","unknown"),"same_tab_media_session_cycle_observed":phase_status(after_boundary.get("same_tab_media_session_cycle_observed")),"top_level_route_start_count_same_tab":count(after_boundary.get("top_level_route_start_count_same_tab")),"top_level_route_start_count_other_tab":count(after_boundary.get("top_level_route_start_count_other_tab")),"position_sample_count_after_boundary":input_after.get("position_sample_count"),"position_advanced_after_boundary":phase_status(input_after.get("position_advanced")),"position_counter_reset_after_boundary":phase_status(input_after.get("position_counter_reset")),"position_reset_same_tab_after_boundary":phase_status(after_boundary.get("position_reset_same_tab")),"position_sample_count_before_boundary_same_tab":count(after_boundary.get("position_samples_before_boundary_same_tab")),"position_sample_count_after_boundary_same_tab":count(after_boundary.get("position_samples_after_boundary_same_tab")),"time_to_first_position_ms_after_boundary":input_after.get("time_to_first_position_ms_after_boundary"),"time_to_first_progression_ms_after_boundary":input_after.get("time_to_first_progression_ms_after_boundary"),"position_advanced_at_or_before_boundary_in_same_capture":phase_status(input_before.get("position_advanced")),"media_session_event_counts_after_boundary":after_boundary.get("media_session_events_same_tab",{}),"viewport_alignment_event_count_after_boundary":count(after_boundary.get("viewport_alignment_event_count")),"app_generated_hover":after_dpad.get("app_generated_telesistema_hover",{})},
+  "telesistema_transport_state":{"status":"visual_evidence_captured" if os.environ.get("TV_BEFORE_DPAD_SCREENSHOT")=="captured" or os.environ.get("TV_AFTER_DPAD_IMMEDIATE_SCREENSHOT")=="captured" else "visual_evidence_unavailable","passive_baseline_screenshot":os.environ.get("TV_BEFORE_DPAD_SCREENSHOT","missing"),"immediate_after_wake_screenshot":os.environ.get("TV_AFTER_DPAD_IMMEDIATE_SCREENSHOT","missing"),"muted":None,"reported_volume":None,"play_pause_state":None,"current_player_mute_volume_and_transport_state":"not_exposed_by_current_app_instrumentation; visual indicator is preserved in bounded screenshots for review","browser_media_events_after_boundary":after_boundary.get("media_session_events_same_tab",{}),"media_time_advanced_after_boundary":phase_status(input_after.get("position_advanced")),"media_time_counter_reset_after_boundary":phase_status(after_boundary.get("position_reset_same_tab")),"audio_output":"not_tested","interpretation":"captured screenshots and browser media telemetry do not establish audible output or visible moving picture"},
   "association_limit":"the log marker is a pre-dispatch timestamp boundary, not the exact input delivery time; temporal order does not establish causation; embedded-frame navigation is not observed by the app-level logger",
   "moving_picture":"not_tested","audio_output":"not_tested","physical_bravia_acceptance":"not_tested",
   "source_cause":"not_established",
@@ -215,8 +240,9 @@ if summary:
         stream.write("## Telesistema bounded virtual observation\n\n")
         stream.write(f"- Harness: `{report['harness_status']}`; selected image: `{report['system_image_target']}`\n")
         stream.write(f"- Process/data: `{phase_data['phase']}`; stopped before cold launch `{phase_data['process_stopped_before_navigation']}`; same process on warm nav `{phase_data['same_process_after_navigation']}`; app/browser data clear `{phase_data['app_data_clear_command_dispatched']}`\n")
-        stream.write(f"- Before test D-pad: page completed `{report['passive_before_test_dpad']['official_page_completed']}`, media time advanced `{report['passive_before_test_dpad']['browser_media_position_advanced']}`\n")
-        stream.write(f"- Test D-pad dispatch `{report['actions']['test_input_sent']}`; post-boundary capture `{report['after_test_dpad']['capture_status']}`; media time advanced after pre-dispatch boundary `{report['after_test_dpad']['position_advanced_after_boundary']}`; counter reset `{report['after_test_dpad']['position_counter_reset_after_boundary']}`; top-level page starts after boundary `{report['after_test_dpad']['top_level_page_start_count_after_boundary']}`\n")
+        stream.write(f"- Before test D-pad: page completed `{report['passive_before_test_dpad']['official_page_completed']}`, media time advanced `{report['passive_before_test_dpad']['browser_media_position_advanced']}`; passive transport screenshot `{report['telesistema_transport_state']['passive_baseline_screenshot']}`\n")
+        stream.write(f"- Official route page starts observed/time-associated `{phase_data['provider_navigation'].get('route_page_start_count','unknown')}/{phase_data['provider_navigation'].get('route_page_start_timestamp_count','unknown')}`; requested-navigation association `{phase_data['provider_navigation'].get('requested_navigation_association','unknown')}`\n")
+        stream.write(f"- Test D-pad dispatch `{report['actions']['test_input_sent']}`; immediate transport screenshot `{report['telesistema_transport_state']['immediate_after_wake_screenshot']}`; mute/volume/play-pause state `{report['telesistema_transport_state']['muted']}/{report['telesistema_transport_state']['reported_volume']}/{report['telesistema_transport_state']['play_pause_state']}` (not exposed by app logs); marker `{report['after_test_dpad']['anchor'].get('status','unknown')}/{report['after_test_dpad']['anchor'].get('validation_reason','unknown')}`; post-boundary progression/reset `{report['after_test_dpad']['position_advanced_after_boundary']}/{report['after_test_dpad']['position_reset_same_tab_after_boundary']}`; same-tab top-level route reload `{report['after_test_dpad']['top_level_route_reload_observed_same_tab']}`; media deactivation/activation `{report['after_test_dpad']['same_tab_media_session_events_after_boundary'].get('deactivated','unknown')}/{report['after_test_dpad']['same_tab_media_session_events_after_boundary'].get('activated','unknown')}`\n")
         stream.write("- These are browser media/session observations, not verified moving picture, audio, or physical TV acceptance. Sequence alone does not establish cause.\n")
 PY
 }
@@ -236,6 +262,7 @@ finish() {
   export TV_FORCE_STOP_STATUS="$FORCE_STOP_STATUS" TV_PROCESS_CONTINUITY_STATUS="$PROCESS_CONTINUITY_STATUS" TV_PROCESS_SAMPLE_COUNT="$PROCESS_SAMPLE_COUNT" TV_PROCESS_DIAGNOSTIC_STATUS="$PROCESS_DIAGNOSTIC_STATUS"
   export TV_STARTUP_WAIT_SECONDS="$STARTUP_WAIT_SECONDS" TV_POST_DPAD_WAIT_SECONDS="$POST_DPAD_WAIT_SECONDS"
   export TV_INITIAL_SCREENSHOT="$INITIAL_SCREENSHOT" TV_BEFORE_DPAD_SCREENSHOT="$BEFORE_DPAD_SCREENSHOT"
+  export TV_AFTER_DPAD_IMMEDIATE_SCREENSHOT="$AFTER_DPAD_IMMEDIATE_SCREENSHOT"
   export TV_AFTER_DPAD_SCREENSHOT="$AFTER_DPAD_SCREENSHOT" TV_AFTER_BACK_SCREENSHOT="$AFTER_BACK_SCREENSHOT"
   write_receipt "$original_status"
   cat "$REPORT_DIR/telesistema-diagnostic-receipt.json"
@@ -352,21 +379,47 @@ capture_state before-dpad
 [[ -s "$REPORT_DIR/telesistema-passive.json" ]] || exit 1
 
 FAILURE_STAGE=test_dpad_observation
-adb shell 'log -t KfTvTestInput telesistema_test_dpad_pre_dispatch_boundary; input keyevent KEYCODE_DPAD_RIGHT'
-DPAD_ACTION=sent
-TEST_DPAD_ANCHOR_EPOCH=$(adb logcat -d -v epoch -s KfTvTestInput 2>/dev/null | python3 -c '
-import re,sys
-values=re.findall(r"(?m)^(\d{10}(?:\.\d{1,9})?)\s+",sys.stdin.read())
-print(values[-1] if values else "unknown")
-' 2>/dev/null || printf 'unknown')
-export TEST_DPAD_ANCHOR_EPOCH
+marker_id=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+device_serial=$(timeout 3 adb get-serialno 2>/dev/null || true)
+if [[ "$device_serial" =~ ^[A-Za-z0-9._:-]{1,128}$ ]]; then
+  printf '%s' "$PASSIVE_SNAPSHOT" | python3 tools/player-lab/scripts/tv-telesistema-log-snapshot.py prepare-boundary \
+    --phase "$COMPARISON_PHASE" --device-serial "$device_serial" --marker-id "$marker_id" \
+    > "$BOUNDARY_CONTEXT_FILE"
+else
+  printf '{"status":"unknown","reason":"device_identity_unavailable"}\n' > "$BOUNDARY_CONTEXT_FILE"
+fi
+marker_fields=$(python3 - "$BOUNDARY_CONTEXT_FILE" <<'PY'
+import json,re,sys
+try:
+    value=json.load(open(sys.argv[1],encoding="utf-8"))
+except (OSError,ValueError):
+    value={}
+phase=value.get("phase")
+marker=value.get("marker_id")
+device=value.get("device_fingerprint")
+nav=value.get("navigation_fingerprint")
+tab=value.get("tab_fingerprint")
+valid=(value.get("status")=="prepared" and phase in {"standalone","cold_process","warm_navigation"}
+       and re.fullmatch(r"[a-f0-9]{32}",str(marker))
+       and all(re.fullmatch(r"[a-f0-9]{16}",str(item)) for item in (device,nav,tab)))
+print("\t".join(("yes",str(marker),str(phase),str(device),str(nav),str(tab))) if valid else "no")
+PY
+)
+IFS=$'\t' read -r marker_ready marker_nonce marker_phase marker_device marker_nav marker_tab <<< "$marker_fields"
+if [[ "$marker_ready" == yes ]]; then
+  marker_message="boundary marker=$marker_nonce phase=$marker_phase device=$marker_device nav=$marker_nav tab=$marker_tab"
+  if adb shell "log -t KfTvTestInput '$marker_message'; input keyevent KEYCODE_DPAD_RIGHT"; then DPAD_ACTION=sent; else DPAD_ACTION=failed; fi
+else
+  if adb shell input keyevent KEYCODE_DPAD_RIGHT; then DPAD_ACTION=sent; else DPAD_ACTION=failed; fi
+fi
+capture_screenshot after-dpad-immediate
 dpad_started=$SECONDS
 while (( SECONDS - dpad_started < MAX_POST_DPAD_SECONDS )); do
-  capture_snapshot after-dpad "$TEST_DPAD_ANCHOR_EPOCH"
+  capture_snapshot after-dpad "$BOUNDARY_CONTEXT_FILE"
   sleep "$POLL_SECONDS"
 done
 POST_DPAD_WAIT_SECONDS=$((SECONDS - dpad_started))
-capture_snapshot after-dpad "$TEST_DPAD_ANCHOR_EPOCH"
+capture_snapshot after-dpad "$BOUNDARY_CONTEXT_FILE"
 capture_screenshot after-dpad
 capture_state after-dpad
 if [[ "$COMPARISON_PHASE" != standalone ]]; then PROCESS_MONITOR_ENABLED=no; fi
