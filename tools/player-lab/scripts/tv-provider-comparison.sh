@@ -42,11 +42,20 @@ commit=os.environ.get("GITHUB_SHA","")
 if len(commit)!=40: commit="unknown"
 phase_receipts=[*zns.values(),*telesistema.values()]
 receipts_complete=all(bool(item.get("receipt_finalized")) for item in phase_receipts)
-image_ready=environment.get("qualification_status")=="PASS" and environment.get("workflow_build_apk_match")=="yes"
+image_ready=environment.get("essential_prerequisites_status")=="PASS" and environment.get("workflow_build_apk_match")=="yes"
+image_qualification=environment.get("qualification_status","FAIL")
+launcher_qualification=environment.get("launcher_qualification_status","INCOMPLETE")
 neutral_ready=neutral.get("virtual_harness_status")=="PASS"
-harness_pass=receipts_complete and image_ready and neutral_ready and all(
+harness_execution_pass=receipts_complete and image_ready and neutral_ready and all(
     zns[name].get("harness_completed") is True for name in zns
 ) and all(telesistema[name].get("harness_status")=="PASS" for name in telesistema)
+harness_pass=harness_execution_pass and image_qualification=="PASS"
+if not harness_execution_pass:
+    harness_status="FAIL"
+elif not harness_pass:
+    harness_status="INCOMPLETE"
+else:
+    harness_status="PASS"
 
 def zns_observation(receipt):
     baseline=receipt.get("process_and_data_baseline",{})
@@ -96,10 +105,15 @@ report={
   "workflow_build_apk_match":environment.get("workflow_build_apk_match","unknown"),
   "workflow_run_id":environment.get("workflow_run_id","unknown"),
   "workflow_run_attempt":environment.get("workflow_run_attempt","unknown"),
-  "failure_stage":"complete" if sys.argv[7]=="complete" else sys.argv[7],
-  "harness_status":"PASS" if harness_pass else "FAIL",
+  "failure_stage":"complete" if harness_pass else "launcher_qualification" if harness_execution_pass else sys.argv[7],
+  "harness_status":harness_status,
+  "diagnostic_execution_status":"PASS" if harness_execution_pass else "FAIL",
+  "image_qualification_status":image_qualification,
+  "essential_prerequisites_status":environment.get("essential_prerequisites_status","unknown"),
+  "launcher_qualification_status":launcher_qualification,
   "failure_observations":{
-    "system_image":"none" if image_ready else "image_or_expected_apk_identity_failed_or_unknown",
+    "system_image":"none" if image_ready else "essential_image_or_expected_apk_identity_failed_or_unknown",
+    "launcher_qualification":"none" if image_qualification=="PASS" else launcher_qualification,
     "neutral":neutral.get("failure_observation","none") if not neutral_ready else "none",
     "sources":"none" if receipts_complete else "one_or_more_source_phase_receipts_missing_or_unfinalized",
   },
@@ -132,7 +146,8 @@ if summary:
             stream.write(f"- ZNS `{name}`: harness `{z['harness_completed']}`, comparable `{z['measurement_comparable']}`, route navigation started/completed `{z['provider_navigation_started']}/{z['provider_navigation_completed']}`, process continuity `{z['process_continuity_during_observation']}`, post-navigation media association `{z['post_navigation_media_association']}`, log capture `{z['log_capture']}`, classification `{z['classification']}`, media-time progression `{z['playback_progression']}`, first progression observation `{z['time_to_first_progress_status']}/{z['time_to_first_progress_observed_seconds']}s`\n")
             before=t['passive_before_test_dpad']; after=t['after_test_dpad']
             stream.write(f"- Telesistema `{name}`: harness `{t['harness_status']}`, comparable `{t['measurement_comparable']}`, route navigation started/completed `{t['provider_navigation_started']}/{t['provider_navigation_completed']}`, process continuity `{t['process_continuity_during_observation']}`, post-navigation media association `{t['post_navigation_media_association']}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after pre-dispatch boundary `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_boundary','unknown')}`, counter reset before/after boundary `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_boundary','unknown')}`\n")
-        stream.write(f"- Harness: `{report['harness_status']}`; artifacts: `{report['uploaded_artifacts']}`; retries: `0`\n")
+        stream.write(f"- Diagnostic execution: `{report['diagnostic_execution_status']}`; overall harness: `{report['harness_status']}`; image qualification: `{image_qualification}`; launcher qualification: `{launcher_qualification}`\n")
+        stream.write(f"- Artifacts: `{report['uploaded_artifacts']}`; retries: `0`\n")
         stream.write("- Browser media-time observations do not verify rendered picture, sound, or physical TV acceptance. No embedded-frame reload or helper-hover cause is inferred.\n")
 PY
 }

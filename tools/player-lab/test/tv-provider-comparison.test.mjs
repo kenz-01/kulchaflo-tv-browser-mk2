@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 
 const workflow = readFileSync(resolve(process.cwd(), '../../.github/workflows/tv-cloud-emulator-qualification.yml'), 'utf8');
+const environmentFixtures = JSON.parse(readFileSync(resolve(process.cwd(), 'fixtures/tv-emulator-environment-fixtures.json'), 'utf8'));
 const environment = readFileSync(resolve(process.cwd(), 'scripts/tv-emulator-environment.py'), 'utf8');
 const comparison = readFileSync(resolve(process.cwd(), 'scripts/tv-provider-comparison.sh'), 'utf8');
 const telesistemaScript = readFileSync(resolve(process.cwd(), 'scripts/tv-telesistema-source-feedback.sh'), 'utf8');
@@ -14,37 +15,35 @@ const telesistemaParser = resolve(process.cwd(), 'scripts/tv-telesistema-log-sna
 const pairParser = resolve(process.cwd(), 'scripts/tv-provider-comparison-pair.py');
 const processParser = resolve(process.cwd(), 'scripts/tv-provider-process.py');
 
-test('API 36 Google TV identity is separately selected and checked against runtime evidence', () => {
-  const fixture = {
-    target: 'google-tv',
-    commit: '0123456789abcdef0123456789abcdef01234567',
-    apk_sha256: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
-    props: {
-      api: '36',
-      abi: 'x86_64',
-      device: 'sdk_gphone64_x86_64',
-      build: 'google/sdk_gphone64_x86_64/aosp:36/ABCD/userdebug',
-    },
-    features: 'feature:android.software.leanback\n',
-    home: 'com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.MainActivity',
-    sdk_package_present: true,
-    sdk_package_version: '4.0.0',
-    sdk_license_id: 'android-sdk-license',
-    sdk_license_accepted: true,
-  };
+test('API 36 image identity separates essential prerequisites from launcher qualification', () => {
+  assert.match(comparison, /environment\.get\("essential_prerequisites_status"\)=="PASS"/);
+  assert.match(comparison, /harness_status="INCOMPLETE"/);
+  assert.match(workflow, /diagnostic_execution_status/);
+  const fixture = environmentFixtures.valid_google_tv;
   const parsed = spawnSync('python3', [resolve(process.cwd(), 'scripts/tv-emulator-environment.py'), '--parse'], {
     input: JSON.stringify(fixture), encoding: 'utf8', env: {...process.env, TV_EXPECTED_APK_SHA256: fixture.apk_sha256},
   });
   assert.equal(parsed.status, 0, parsed.stderr);
   const receipt = JSON.parse(parsed.stdout);
   assert.equal(receipt.qualification_status, 'PASS');
+  assert.equal(receipt.essential_prerequisites_status, 'PASS');
+  assert.equal(receipt.diagnostics_allowed, true);
   assert.equal(receipt.sdk_package_installed, 'yes');
-  assert.equal(receipt.sdk_package_version, '4.0.0');
+  assert.equal(receipt.sdk_package_version, '36');
   assert.equal(receipt.system_image_license, 'android-sdk-license');
   assert.equal(receipt.sdk_license_accepted, 'yes');
   assert.equal(receipt.selected_system_image, 'system-images/android-36/google-tv/x86_64');
+  assert.equal(receipt.avd_image_target, 'google-tv');
+  assert.equal(receipt.avd_image_status, 'resolved');
+  assert.equal(receipt.avd_name, 'test');
   assert.equal(receipt.sdk_package_id, 'system-images;android-36;google-tv;x86_64');
   assert.equal(receipt.home_launcher_package, 'com.google.android.apps.tv.launcherx');
+  assert.equal(receipt.home_launcher_component, 'com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.MainActivity');
+  assert.equal(receipt.home_resolver.status, 'resolved');
+  assert.equal(receipt.leanback_resolver.status, 'resolved');
+  assert.equal(receipt.launcher_qualification_status, 'PASS');
+  assert.equal(receipt.package_service.status, 'ready');
+  assert.deepEqual(receipt.package_service.poll_statuses, ['transport_failure', 'success']);
   assert.equal(receipt.api, '36');
   assert.equal(receipt.abi, 'x86_64');
   assert.equal(receipt.leanback_feature, 'yes');
@@ -58,6 +57,7 @@ test('API 36 Google TV identity is separately selected and checked against runti
   });
   assert.equal(invalid.status, 0);
   assert.equal(JSON.parse(invalid.stdout).qualification_status, 'FAIL');
+  assert.equal(JSON.parse(invalid.stdout).diagnostics_allowed, false);
   const missingPackage = spawnSync('python3', [resolve(process.cwd(), 'scripts/tv-emulator-environment.py'), '--parse'], {
     input: JSON.stringify({...fixture, sdk_package_present: false, sdk_license_accepted: false}), encoding: 'utf8',
   });
@@ -70,6 +70,46 @@ test('API 36 Google TV identity is separately selected and checked against runti
   assert.equal(apkMismatch.status, 0);
   assert.equal(JSON.parse(apkMismatch.stdout).workflow_build_apk_match, 'no');
   assert.equal(JSON.parse(apkMismatch.stdout).qualification_status, 'FAIL');
+});
+
+test('HOME and Leanback resolvers distinguish full, abbreviated, absent, unavailable, malformed, and ambiguous results', () => {
+  const parser = resolve(process.cwd(), 'scripts/tv-emulator-environment.py');
+  const cases = environmentFixtures.resolver_results;
+  const parse = (home, leanback = cases.relative_class) => {
+    const result = spawnSync('python3', [parser, '--parse'], {
+      input: JSON.stringify({...environmentFixtures.valid_google_tv, home, leanback}), encoding: 'utf8',
+      env: {...process.env, TV_EXPECTED_APK_SHA256: environmentFixtures.valid_google_tv.apk_sha256},
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  assert.equal(parse(cases.fully_qualified).home_resolver.component, 'com.example.launcher/com.example.launcher.StartActivity');
+  assert.equal(parse(cases.relative_class).home_resolver.component, 'com.example.launcher/com.example.launcher.StartActivity');
+  assert.equal(parse(cases.simple_class).home_resolver.component, 'com.example.launcher/com.example.launcher.StartActivity');
+  assert.equal(parse(cases.absent).home_resolver.status, 'absent');
+  assert.equal(parse(cases.absent_singular).home_resolver.status, 'absent');
+  assert.equal(parse({...cases.absent, stdout: 'No activity found\ncom.example/.StartActivity'}).home_resolver.status, 'malformed');
+  assert.equal(parse(cases.empty_success).home_resolver.status, 'malformed');
+  assert.equal(parse(cases.command_unavailable).home_resolver.status, 'unavailable');
+  assert.equal(parse(cases.command_unavailable).home_resolver.command_status, 'command_unavailable');
+  assert.equal(parse(cases.transport_failure).home_resolver.command_status, 'transport_failure');
+  assert.equal(parse(cases.timeout).home_resolver.command_status, 'timeout');
+  assert.equal(parse(cases.malformed).home_resolver.status, 'malformed');
+  assert.equal(parse(cases.ambiguous).home_resolver.status, 'ambiguous');
+  assert.equal(parse(cases.relative_class, cases.command_unavailable).qualification_status, 'INCOMPLETE');
+  assert.equal(parse(cases.relative_class, cases.command_unavailable).essential_prerequisites_status, 'PASS');
+  assert.equal(parse(cases.relative_class, cases.command_unavailable).diagnostics_allowed, true);
+
+  const noService = parse(cases.relative_class);
+  noService.package_service.status = 'unknown';
+  const blocked = spawnSync('python3', [parser, '--parse'], {
+    input: JSON.stringify({...environmentFixtures.valid_google_tv, package_service: noService.package_service}),
+    encoding: 'utf8', env: {...process.env, TV_EXPECTED_APK_SHA256: environmentFixtures.valid_google_tv.apk_sha256},
+  });
+  assert.equal(blocked.status, 0, blocked.stderr);
+  assert.equal(JSON.parse(blocked.stdout).essential_prerequisites_status, 'FAIL');
+  assert.equal(JSON.parse(blocked.stdout).diagnostics_allowed, false);
 });
 
 test('Telesistema log parsing reports only route-scoped counts and playback-time progression', () => {

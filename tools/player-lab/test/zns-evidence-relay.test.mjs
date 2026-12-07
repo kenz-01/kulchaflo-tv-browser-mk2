@@ -235,7 +235,7 @@ test('run provenance binds the workflow path, same-repository dispatch, and bran
   assert.notEqual(malformedWorkflow.status, 0);
 });
 
-test('trusted relay explicitly skips no-artifact runs and fails closed on inconsistent artifact state', () => {
+test('candidate relay reports explicit no-evidence when the cold ZNS artifact is absent', () => {
   const classify = (display_title, artifacts) => spawnSync('python3', [relayScript, '--classify-artifact-json'], {
     input: JSON.stringify({display_title, artifacts}), encoding: 'utf8',
   });
@@ -266,6 +266,32 @@ test('trusted relay explicitly skips no-artifact runs and fails closed on incons
   ]);
   assert.equal(znsArtifact.status, 0, znsArtifact.stderr);
   assert.deepEqual(JSON.parse(znsArtifact.stdout), {action: 'relay', artifact_id: 123, name: 'tv-cloud-emulator-zns'});
+
+  const boundedWithoutZns = classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [
+    {id: 124, name: 'tv-cloud-emulator-provider-comparison', expired: false},
+  ]);
+  assert.equal(boundedWithoutZns.status, 0, boundedWithoutZns.stderr);
+  assert.deepEqual(JSON.parse(boundedWithoutZns.stdout), {action: 'skip', reason: 'zns_artifact_absent_no_evidence'});
+
+  const emptyBounded = classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', []);
+  assert.equal(emptyBounded.status, 0, emptyBounded.stderr);
+  assert.deepEqual(JSON.parse(emptyBounded.stdout), {action: 'skip', reason: 'zns_artifact_absent_no_evidence'});
+
+  const emptyZns = classify('TV cloud emulator qualification [zns/android-tv/standard-artifacts]', []);
+  assert.equal(emptyZns.status, 0, emptyZns.stderr);
+  assert.deepEqual(JSON.parse(emptyZns.stdout), {action: 'skip', reason: 'zns_artifact_absent_no_evidence'});
+
+  assert.notEqual(classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [
+    {id: 123, name: 'tv-cloud-emulator-zns', expired: true},
+  ]).status, 0);
+  assert.notEqual(classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [
+    {id: 123, name: 'tv-cloud-emulator-zns', expired: false},
+    {id: 124, name: 'tv-cloud-emulator-zns', expired: false},
+  ]).status, 0);
+  assert.notEqual(classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [
+    {id: 123, name: 'tv-cloud-emulator-zns'},
+  ]).status, 0);
+  assert.notEqual(classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [null]).status, 0);
 });
 
 test('artifact parser accepts only the bounded receipt and expected PNG names', () => {

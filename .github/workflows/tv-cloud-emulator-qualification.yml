@@ -245,6 +245,9 @@ jobs:
                   with open(path,encoding="utf-8") as stream: receipt=json.load(stream)
               except (OSError,ValueError): receipt={}
               env_receipts[target]=receipt if isinstance(receipt,dict) else {}
+          def image_report(receipt):
+              value=receipt.get("system_image")
+              return value if isinstance(value,dict) else {}
           kvm=os.environ.get("TV_KVM_OUTCOME")
           apk=os.environ.get("TV_APK_ASSEMBLY_OUTCOME")
           android=os.environ.get("TV_ANDROID_EMULATOR_OUTCOME")
@@ -258,11 +261,11 @@ jobs:
               compare=runpy.run_path("tools/player-lab/scripts/tv-provider-comparison-pair.py")["apk_identity"]
               apk_identity=compare(env_receipts.get("android-tv",{}),env_receipts.get("google-tv",{}))
               receipts=[env_receipts.get("android-tv",{}),env_receipts.get("google-tv",{})]
-              sources=[receipt.get("system_image",{}).get("source_commit") for receipt in receipts]
+              sources=[image_report(receipt).get("source_commit") for receipt in receipts]
               source_identity="yes" if all(source==commit for source in sources) else "no" if all(source not in (None,"unknown") for source in sources) else "unknown"
           elif selected and env_receipts.get(selected[0],{}).get("workflow_build_apk_match")=="yes":
               apk_identity={"status":"yes","sha256":env_receipts[selected[0]].get("apk_sha256","unknown")}
-              source=env_receipts[selected[0]].get("system_image",{}).get("source_commit")
+              source=image_report(env_receipts[selected[0]]).get("source_commit")
               source_identity="yes" if source==commit else "no" if source not in (None,"unknown") else "unknown"
           failure_stage="complete"
           failure_observation="none"
@@ -278,6 +281,18 @@ jobs:
           elif source_identity!="yes":
               failure_stage,failure_observation="source_identity","selected_images_did_not_report_the_same_source_commit"
           failures=[target for target,receipt in env_receipts.items() if receipt.get("harness_status")!="PASS"]
+          image_reports={target:image_report(receipt) for target,receipt in env_receipts.items()}
+          essential_ready=all(report.get("essential_prerequisites_status")=="PASS" for report in image_reports.values())
+          launcher_ready=all(report.get("launcher_qualification_status")=="PASS" for report in image_reports.values())
+          image_qualification_status="PASS" if essential_ready and launcher_ready else "INCOMPLETE" if essential_ready else "FAIL"
+          diagnostic_execution_status=("PASS" if all(receipt.get("diagnostic_execution_status")=="PASS" for receipt in env_receipts.values())
+                                       else "FAIL" if all(receipt.get("receipt_finalized") is True for receipt in env_receipts.values())
+                                       else "unknown")
+          if failure_stage=="complete" and diagnostic_execution_status=="PASS" and image_qualification_status=="INCOMPLETE":
+              failure_stage,failure_observation="launcher_qualification","launcher_qualification_incomplete"
+          comparison_status=("PASS" if failure_stage=="complete" and not failures
+                            else "INCOMPLETE" if diagnostic_execution_status=="PASS" and image_qualification_status=="INCOMPLETE"
+                            else "FAIL")
           summary={
               "schema_version":1,
               "receipt_finalized":True,
@@ -293,7 +308,11 @@ jobs:
               "system_image_runs":env_receipts,
               "planned_emulator_boots":len(selected),
               "workflow_step_outcomes":{"kvm":kvm or "unknown","apk_assembly":apk or "unknown","android_tv":android or "skipped","google_tv":google or "skipped"},
-              "harness_status":"PASS" if failure_stage=="complete" and not failures else "FAIL",
+              "harness_status":comparison_status,
+              "diagnostic_execution_status":diagnostic_execution_status,
+              "image_qualification_status":image_qualification_status,
+              "essential_prerequisites_by_image":{target:report.get("essential_prerequisites_status","unknown") for target,report in image_reports.items()},
+              "launcher_qualification_by_image":{target:report.get("launcher_qualification_status","unknown") for target,report in image_reports.items()},
               "failure_stage":failure_stage,
               "failure_observation":failure_observation if failure_stage!="complete" else ("one_or_more_image_harnesses_failed" if failures else "none"),
               "playback_acceptance":"not_tested",
@@ -311,22 +330,27 @@ jobs:
                   stream.write("## Cross-image provider comparison\n\n")
                   stream.write(f"- Selected images: `{', '.join(selected)}`; planned boot count: `{len(selected)}`\n")
                   stream.write(f"- Source commit `{commit}`; universal APK SHA-256 `{apk_identity.get('sha256','unknown')}`; identical across selected images `{apk_identity.get('status','unknown')}`; source identity `{source_identity}`\n")
-                  stream.write(f"- Harness: `{summary['harness_status']}`; failure stage: `{failure_stage}`\n")
+                  stream.write(f"- Diagnostic execution: `{diagnostic_execution_status}`; overall harness: `{summary['harness_status']}`; image qualification: `{image_qualification_status}`; failure stage: `{failure_stage}`\n")
                   stream.write(f"- Evidence mode: `{summary['evidence_mode']}`. Summary-only uploads no artifacts; bounded screenshots use one-day retention.\n")
                   for target in selected:
                       item=env_receipts.get(target,{})
-                      system=item.get("system_image",{})
+                      system=image_report(item)
                       sources=item.get("sources",{})
+                      if not isinstance(sources,dict): sources={}
                       stream.write(f"### {target}\n\n")
-                      stream.write(f"- Image `{system.get('sdk_package_id','unknown')}` rev `{system.get('sdk_package_version','unknown')}`, API `{system.get('api','unknown')}`, ABI `{system.get('abi','unknown')}`, Leanback `{system.get('leanback_feature','unknown')}`, launcher `{system.get('home_launcher_component','unknown')}`\n")
+                      stream.write(f"- Image `{system.get('sdk_package_id','unknown')}` rev `{system.get('sdk_package_version','unknown')}`, AVD target `{system.get('avd_image_target','unknown')}` (`{system.get('avd_image_status','unknown')}`), device `{system.get('device','unknown')}`, fingerprint `{system.get('build_fingerprint','unknown')}`\n")
+                      stream.write(f"- Essential prerequisites `{system.get('essential_prerequisites_status','unknown')}`; launcher qualification `{system.get('launcher_qualification_status','unknown')}`; HOME `{system.get('home_resolver',{}).get('status','unknown')}` / `{system.get('home_launcher_component','unknown')}`; Leanback resolver `{system.get('leanback_resolver',{}).get('status','unknown')}` / `{system.get('leanback_resolver',{}).get('component','unknown')}`\n")
                       for provider in ("zns","telesistema"):
                           for phase in ("cold_process","warm_navigation"):
                               observation=sources.get(provider,{}).get(phase,{})
+                              if not isinstance(observation,dict): observation={}
                               if provider=="zns":
                                   stream.write(f"- ZNS {phase}: comparable `{observation.get('measurement_comparable','unknown')}`, post-navigation media association `{observation.get('post_navigation_media_association','unknown')}`, log capture `{observation.get('log_capture','unknown')}`, progression `{observation.get('playback_progression','unknown')}`, time to first observed progression `{observation.get('time_to_first_progress_status','unknown')}/{observation.get('time_to_first_progress_observed_seconds','unknown')}s`\n")
                               else:
                                   before=observation.get("passive_before_test_dpad",{})
                                   after=observation.get("after_test_dpad",{})
+                                  if not isinstance(before,dict): before={}
+                                  if not isinstance(after,dict): after={}
                                   stream.write(f"- Telesistema {phase}: comparable `{observation.get('measurement_comparable','unknown')}`, post-navigation media association `{observation.get('post_navigation_media_association','unknown')}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after pre-dispatch boundary `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_boundary','unknown')}`, counter reset before/after boundary `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_boundary','unknown')}`\n")
                   stream.write("- Playback and physical TV acceptance: `not tested`; Firebase: `blocked pending authorized zero-cost project/catalogue access`.\n")
           PY

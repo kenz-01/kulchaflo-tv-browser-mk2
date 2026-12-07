@@ -481,6 +481,8 @@ def relay_artifact_disposition(display_title, artifacts):
     match = RUN_TITLE_RE.fullmatch(display_title) if isinstance(display_title, str) else None
     if not match or not isinstance(artifacts, list) or len(artifacts) >= 100:
         raise RelayError("relay_profile_invalid")
+    if any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in artifacts):
+        raise RelayError("artifact_list_invalid")
     profile, target, evidence_mode = match.groups()
     named_zns = [item for item in artifacts if isinstance(item, dict) and item.get("name") == ARTIFACT_NAME]
     if profile == "qualification":
@@ -499,10 +501,16 @@ def relay_artifact_disposition(display_title, artifacts):
         raise RelayError("relay_profile_invalid")
     if profile not in {"zns", "provider-comparison"} or target not in {"android-tv", "google-tv", "compare-api36"}:
         raise RelayError("relay_profile_invalid")
-    matches = [item for item in named_zns if item.get("expired") is False]
-    if len(matches) != 1:
-        raise RelayError("zns_artifact_missing_or_ambiguous")
-    return {"action": "relay", "artifact": matches[0]}
+    if not named_zns:
+        return {"action": "skip", "reason": "zns_artifact_absent_no_evidence"}
+    if len(named_zns) != 1:
+        raise RelayError("zns_artifact_ambiguous")
+    artifact = named_zns[0]
+    if type(artifact.get("expired")) is not bool:
+        raise RelayError("artifact_metadata_invalid")
+    if artifact["expired"]:
+        raise RelayError("zns_artifact_expired")
+    return {"action": "relay", "artifact": artifact}
 
 
 def matching_pr(repo, head_sha):

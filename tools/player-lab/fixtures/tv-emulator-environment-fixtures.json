@@ -1,0 +1,42 @@
+{
+  "valid_google_tv": {
+    "target": "google-tv",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "apk_sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    "props": {
+      "api": {"status": "success", "stdout": "36\n"},
+      "abi": {"status": "success", "stdout": "x86_64\n"},
+      "device": {"status": "success", "stdout": "emu64xa\n"},
+      "build": {"status": "success", "stdout": "google/sdk_google_atv64_amati_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys\n"}
+    },
+    "features": {"status": "success", "stdout": "feature:android.software.leanback\n"},
+    "home": {"status": "success", "stdout": "com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.MainActivity\n"},
+    "leanback": {"status": "success", "stdout": "com.google.android.apps.tv.launcherx/.TvActivity\n"},
+    "package_service": {"status": "ready", "polls_used": 2, "poll_limit": 4, "poll_statuses": ["transport_failure", "success"]},
+    "avd_image": {"status": "resolved", "target": "google-tv", "avd_name": "test"},
+    "sdk_package_present": true,
+    "sdk_package_version": "36",
+    "sdk_license_id": "android-sdk-license",
+    "sdk_license_accepted": true
+  },
+  "resolver_results": {
+    "fully_qualified": {"status": "success", "stdout": "com.example.launcher/com.example.launcher.StartActivity"},
+    "relative_class": {"status": "success", "stdout": "com.example.launcher/.StartActivity"},
+    "simple_class": {"status": "success", "stdout": "com.example.launcher/StartActivity"},
+    "absent": {"status": "success", "stdout": "No activities found\n"},
+    "absent_singular": {"status": "success", "stdout": "No activity found for Intent\n"},
+    "empty_success": {"status": "success", "stdout": ""},
+    "command_unavailable": {"status": "command_unavailable", "stdout": ""},
+    "transport_failure": {"status": "transport_failure", "stdout": ""},
+    "timeout": {"status": "timeout", "stdout": ""},
+    "malformed": {"status": "success", "stdout": "resolver returned no component rows"},
+    "ambiguous": {"status": "success", "stdout": "com.example.launcher/.StartActivity\ncom.example.other/.StartActivity\n"}
+  },
+  "sdk_revisions": {
+    "major_only": {"major": "36"},
+    "major_and_minor": {"major": "36", "minor": "2"},
+    "full": {"major": "36", "minor": "2", "micro": "1"},
+    "invalid_missing_major": {"minor": "2"},
+    "invalid_micro_without_minor": {"major": "36", "micro": "1"}
+  }
+}
