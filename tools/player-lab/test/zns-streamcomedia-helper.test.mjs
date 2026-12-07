@@ -393,12 +393,12 @@ test('Kotlin permission and native-promotion boundaries stay scoped to the offic
   assert.match(permissionDecision, /else -> permission\.value/);
   assert.match(activity, /else -> permission\.value/);
   assert.match(activity, /if \(phase == "zns-audio-state"\)/);
-  assert.match(activity, /zns audio state event=volumechange mutedBefore=/);
-  assert.match(activity, /zns helper phase=\$phase mode=browser-first ready=\$readyState paused=\$paused muted=\$muted volume=\$volume/);
+  assert.match(activity, /zns audio state event=volumechange tabId=\$diagnosticTabId mutedBefore=/);
+  assert.match(activity, /zns helper phase=\$phase mode=browser-first tabId=\$diagnosticTabId ready=\$readyState paused=\$paused muted=\$muted volume=\$volume/);
   assert.match(activity, /zns autoplay permission type=\$type requested=\$requested decision=\$decisionLabel " \+[\s\S]*?origin=\$\{znsPermissionOrigin \?: "other"\} scopeMatched=\$znsPermissionContext/);
-  assert.match(activity, /zns video discovery phase=\$phase ageMs=\$helperAgeMs videoCount=\$videoCount/);
+  assert.match(activity, /zns video discovery phase=\$phase tabId=\$diagnosticTabId ageMs=\$helperAgeMs videoCount=\$videoCount/);
   assert.match(activity, /content permission tabId=\$tabId uriHost=\$\{uriHost \?: "unknown"\}/);
-  assert.match(activity, /zns media event=\$mediaEvent/);
+  assert.match(activity, /zns media event=\$mediaEvent tabId=\$diagnosticTabId/);
   assert.match(activity, /zns helper phase=\$phase mode=browser-first/);
   assert.match(activity, /zns-outer-frame-load-watch-attached/);
   assert.match(activity, /zns-outer-frame-load-observed/);

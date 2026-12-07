@@ -252,16 +252,27 @@ test('transport receipt separates mute and configured volume from audible output
       boundary_kind: 'pre_dispatch_timestamp_boundary',
       boundary_status: 'verified',
       boundary_validation_reason: 'exact_marker_matches_phase_device_navigation_and_tab',
+      marker_log_capture_status: 'command_succeeded',
       boundary_phase: 'cold_process',
       device_navigation_tab_binding: 'verified',
       exact_input_delivery_time_observed: false,
       passive_player_state: {ready: 4, paused: false, muted: true, volume: 1},
       passive_player_state_observed: 'yes',
+      passive_player_state_status: 'observed',
       after_wake_player_state: {ready: 4, paused: false, muted: false, volume: 0.75},
       after_wake_player_state_observed: 'yes',
-      after_wake_player_state_tab_association: 'unknown',
+      after_wake_player_state_status: 'observed',
+      after_wake_player_state_tab_association: 'yes',
+      top_level_route_reload_observed_same_tab: 'no',
+      browser_media_session_events_after_boundary: {activated: 1, deactivated: 1},
+      browser_media_session_telemetry_status_after_boundary: 'observed',
+      browser_media_session_reactivation_after_boundary: 'yes',
+      browser_media_session_cycle_after_boundary: 'yes',
       media_time_samples_after_boundary: 3,
       media_time_advanced_after_boundary: 'yes',
+      media_time_sample_association_status_after_boundary: 'observed',
+      helper_progress_telemetry_status_after_boundary: 'observed',
+      audio_state_change_telemetry_status_after_boundary: 'missing',
       emulator_audio_output: 'disabled',
       audio_output: 'not_tested',
     },
@@ -271,7 +282,13 @@ test('transport receipt separates mute and configured volume from audible output
   assert.equal(receipt.transport_observation.passive_player_state.reported_volume, 1);
   assert.equal(receipt.transport_observation.after_wake_player_state.muted, false);
   assert.equal(receipt.transport_observation.after_wake_player_state.reported_volume, 0.75);
-  assert.equal(receipt.transport_observation.after_wake_player_state_tab_association, 'unknown');
+  assert.equal(receipt.transport_observation.after_wake_player_state_tab_association, 'yes');
+  assert.equal(receipt.transport_observation.marker_log_capture_status, 'command_succeeded');
+  assert.deepEqual(receipt.transport_observation.browser_media_session_events_after_boundary,
+    {activated: 1, deactivated: 1});
+  assert.equal(receipt.transport_observation.top_level_route_reload_observed_same_tab, 'no');
+  assert.equal(receipt.transport_observation.helper_progress_telemetry_status_after_boundary, 'observed');
+  assert.equal(receipt.transport_observation.audio_state_change_telemetry_status_after_boundary, 'missing');
   assert.equal(receipt.transport_observation.emulator_audio_output, 'disabled');
   assert.equal(receipt.transport_observation.audio_output, 'not_tested');
   assert.equal(receipt.audio_output_verified, false);

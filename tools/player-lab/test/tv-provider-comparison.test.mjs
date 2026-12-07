@@ -259,6 +259,9 @@ test('Telesistema boundary rejects stale, mismatched, duplicated, and incomplete
   const stale = boundaryFor(1764000200);
   assert.equal(parse(stale.args).observation_anchor.validation_reason, 'marker_stale_for_current_navigation');
 
+  const mismatchedRouteContext = boundaryFor(1764000004, {page_start_epoch: 1764000001});
+  assert.equal(parse(mismatchedRouteContext.args).observation_anchor.validation_reason, 'route_context_mismatch');
+
   const truncated = spawnSync('python3', [telesistemaParser, ...boundary.args], {
     input: `${raw}\n${'x'.repeat(100 * 1024)}`, encoding: 'utf8',
   });
@@ -328,6 +331,78 @@ test('Telesistema counter resets and incomplete captures remain unknown', () => 
   assert.equal(truncatedReceipt.browser_media.position_advanced, 'unknown');
   assert.equal(truncatedReceipt.input_phase.after_pre_dispatch_boundary.position_advanced, 'unknown');
   assert.equal(truncatedReceipt.browser_media.position_sample_count, null);
+});
+
+test('Telesistema transport remains bound to the marker navigation and excludes later same-tab reload data', () => {
+  const boundary = boundaryFor();
+  const base = [
+    '1764000000.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
+    '1764000000.100 123 123 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+    '1764000000.200 123 123 I KfMkIIGV:GvBrowserMedia: browser media metadata tabId=abc title=private',
+    '1764000001.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.0 duration=900.0 rate=1.0',
+    '1764000003.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.0 duration=900.0 rate=1.0',
+    '1764000005.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
+    '1764000005.200 123 123 I KfMkIIGV:GvBrowserMedia: browser media session deactivated tabId=abc',
+    '1764000005.500 123 123 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+  ];
+  const parse = (lines) => {
+    const result = spawnSync('python3', [telesistemaParser, ...boundary.args], {input: lines.join('\n'), encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  const sameTabReload = parse([
+    ...base,
+    '1764000006.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/',
+    '1764000006.100 123 123 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+    '1764000007.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=0.1 duration=900.0 rate=1.0',
+    '1764000009.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=2.1 duration=900.0 rate=1.0',
+  ]);
+  assert.equal(sameTabReload.after_pre_dispatch_boundary.top_level_route_reload_observed_same_tab, 'yes');
+  assert.equal(sameTabReload.after_pre_dispatch_boundary.same_tab_media_session_reactivation_observed, 'yes');
+  assert.equal(sameTabReload.after_pre_dispatch_boundary.same_tab_media_session_cycle_observed, 'yes');
+  assert.equal(sameTabReload.after_pre_dispatch_boundary.position_samples_after_boundary_same_tab, 1);
+  assert.equal(sameTabReload.after_pre_dispatch_boundary.position_reset_same_tab, 'no');
+  assert.equal(sameTabReload.input_phase.after_pre_dispatch_boundary.position_advanced, 'unknown');
+
+  const otherTab = parse([
+    ...base,
+    '1764000006.000 123 123 I KfMkIIGV:GvNav: page start tabId=other url=https://telesistema11.com.do/en-vivo/',
+    '1764000006.100 123 123 I KfMkIIGV:GvBrowserMedia: browser media session deactivated tabId=other',
+    '1764000006.200 123 123 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=other',
+    '1764000007.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=6.0 duration=900.0 rate=1.0',
+    '1764000009.000 123 123 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=8.0 duration=900.0 rate=1.0',
+  ]);
+  assert.equal(otherTab.after_pre_dispatch_boundary.top_level_route_reload_observed_same_tab, 'no');
+  assert.equal(otherTab.after_pre_dispatch_boundary.top_level_route_start_count_other_tab, 1);
+  assert.equal(otherTab.after_pre_dispatch_boundary.media_session_events_same_tab.activated, 1);
+  assert.equal(otherTab.after_pre_dispatch_boundary.media_session_events_same_tab.deactivated, 1);
+  assert.equal(otherTab.input_phase.after_pre_dispatch_boundary.position_advanced, 'yes');
+  assert.equal(otherTab.after_pre_dispatch_boundary.position_reset_same_tab, 'no');
+});
+
+test('Telesistema rejects untimed or tabless route starts and exposes marker-log capture failure', () => {
+  const boundary = boundaryFor();
+  const raw = '1764000000.000 123 123 I KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/';
+  const parse = (args) => {
+    const result = spawnSync('python3', [telesistemaParser, ...args], {input: raw, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const untimedRoute = `${raw}\nI KfMkIIGV:GvNav: page start tabId=abc url=https://telesistema11.com.do/en-vivo/`;
+  const untimed = spawnSync('python3', [telesistemaParser, ...boundary.args], {input: untimedRoute, encoding: 'utf8'});
+  assert.equal(untimed.status, 0, untimed.stderr);
+  assert.equal(JSON.parse(untimed.stdout).observation_anchor.validation_reason, 'route_start_timestamp_or_tab_missing');
+
+  const tablessRoute = `${raw}\n1764000005.000 123 123 I KfMkIIGV:GvNav: page start url=https://telesistema11.com.do/en-vivo/`;
+  const tabless = spawnSync('python3', [telesistemaParser, ...boundary.args], {input: tablessRoute, encoding: 'utf8'});
+  assert.equal(tabless.status, 0, tabless.stderr);
+  assert.equal(JSON.parse(tabless.stdout).observation_anchor.validation_reason, 'route_start_timestamp_or_tab_missing');
+
+  const failedMarkerCaptureArgs = [...boundary.args, '--marker-log-status', 'command_failed'];
+  const failed = parse(failedMarkerCaptureArgs);
+  assert.equal(failed.observation_anchor.status, 'unknown');
+  assert.equal(failed.observation_anchor.marker_log_capture_status, 'command_failed');
 });
 
 test('cross-image comparison requires both receipts to report the identical valid universal APK hash', () => {
@@ -490,6 +565,10 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.doesNotMatch(comparison, /pm clear/);
   assert.match(telesistemaScript, /KEYCODE_DPAD_RIGHT/);
   assert.match(telesistemaScript, /boundary marker=\$marker_nonce phase=\$marker_phase device=\$marker_device nav=\$marker_nav tab=\$marker_tab/);
+  assert.match(telesistemaScript, /MARKER_WRITE_STATUS=written/);
+  assert.match(telesistemaScript, /test_input_dispatch_command_status/);
+  assert.doesNotMatch(telesistemaScript, /log -t KfTvTestInput[^\n]*; input keyevent/);
+  assert.match(telesistemaScript, /marker_log_capture_status/);
   assert.ok(telesistemaScript.indexOf('boundary marker=$marker_nonce') < telesistemaScript.indexOf('input keyevent KEYCODE_DPAD_RIGHT'));
   const inputDispatch = telesistemaScript.indexOf('input keyevent KEYCODE_DPAD_RIGHT');
   const immediateTransportShot = telesistemaScript.indexOf('capture_screenshot after-dpad-immediate');
@@ -502,6 +581,9 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.match(znsScript, /prepare-boundary/);
   assert.match(znsScript, /TV_TRANSPORT_BEFORE_SNAPSHOT/);
   assert.match(znsScript, /TV_TRANSPORT_AFTER_SNAPSHOT/);
+  assert.match(znsScript, /TV_TRANSPORT_MARKER_WRITE_STATUS=written/);
+  assert.match(znsScript, /transport_wake_dispatch_command_status/);
+  assert.doesNotMatch(znsScript, /log -t KfTvTestInput[^\n]*; input keyevent/);
   assert.match(znsScript, /zns-transport-before-wake/);
   assert.match(znsScript, /zns-transport-after-wake/);
   assert.match(znsScript, /browser_session_configured_to_view_attached_ms/);

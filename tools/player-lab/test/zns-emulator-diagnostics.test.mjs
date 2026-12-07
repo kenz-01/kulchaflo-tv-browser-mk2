@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 
 const scripts = resolve(process.cwd(), 'scripts');
 const stateTool = resolve(scripts, 'tv-emulator-state.py');
 const logTool = resolve(scripts, 'tv-zns-log-snapshot.py');
+const activitySource = readFileSync(resolve(process.cwd(), '../../app-gv/src/main/java/com/kulchaflo/tv/mk2/gv/app/GeckoBrowserActivity.kt'), 'utf8');
 const packageName = 'com.kulchaflo.tv.mk2.gv';
 
 function parseState({pidof = {stdout: '412\n', returncode: 0}, activity = {}, window = {}, input = {}} = {}) {
@@ -345,16 +346,16 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
     '11-14 12:00:00.001 1234 1234 I KfMkIIGV:GvTabs: tab activated id=abc url=https://znsbahamas.com/',
     '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/?session=secret',
     '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvNav: page stop tabId=abc success=true url=https://znsbahamas.com/',
-    '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first ready=-1 paused=true muted=true volume=-1.0',
-    '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first ready=-1 paused=true muted=true volume=-1.0',
-    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first ready=0 paused=true muted=true volume=0.0',
-    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first ready=-1 paused=true muted=true volume=-1.0 helperAgeMs=0 discoveryTrigger=none initialVideoCount=0 initialVisibleVideoCount=0',
-    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns video discovery phase=zns-video-discovery ageMs=39000 videoCount=1 visibleVideoCount=1 trigger=video_inserted reason=none videoEverObserved=false',
-    '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=false',
-    '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns media event=waiting ready=0 paused=true muted=false volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=false',
-    '11-14 12:00:00.005 1234 1234 E KfMkIIGV:GvMedia: zns media event=error ready=0 paused=true muted=false volume=1.0 networkState=3 mediaError=4 sourcePresent=true rendered=yes autoplay=true controls=false',
+    '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0',
+    '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0',
+    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first tabId=abc ready=0 paused=true muted=true volume=0.0',
+    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0 helperAgeMs=0 discoveryTrigger=none initialVideoCount=0 initialVisibleVideoCount=0',
+    '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns video discovery phase=zns-video-discovery tabId=abc ageMs=39000 videoCount=1 visibleVideoCount=1 trigger=video_inserted reason=none videoEverObserved=false',
+    '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=false',
+    '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns media event=waiting tabId=abc ready=0 paused=true muted=false volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=false',
+    '11-14 12:00:00.005 1234 1234 E KfMkIIGV:GvMedia: zns media event=error tabId=abc ready=0 paused=true muted=false volume=1.0 networkState=3 mediaError=4 sourcePresent=true rendered=yes autoplay=true controls=false',
     '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns autoplay permission type=audible requested=other decision=allow origin=publisher scopeMatched=true',
-    '11-14 12:00:00.006 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first ready=4 paused=false muted=true volume=0.25',
+    '11-14 12:00:00.006 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first tabId=abc ready=4 paused=false muted=true volume=0.25',
     '11-14 12:00:00.007 1234 1234 I KfMkIIGV:GvMedia: private token=never-copy https://example.invalid/?session=secret',
   ].join('\n');
   const result = spawnSync('python3', [logTool, '--parse'], {input, encoding: 'utf8'});
@@ -464,10 +465,10 @@ test('ZNS passive transport state and post-wake media time use an exact phase/de
     '1764000000.000 1234 1234 I KfMkIIGV:GvTabs: session configured tabId=abc url=https://znsbahamas.com/',
     '1764000000.001 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
     '1764000000.002 1234 1234 I KfMkIIGV:GvNav: page stop tabId=abc success=true url=https://znsbahamas.com/',
-    '1764000000.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000000.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
     '1764000001.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.0 duration=900.0 rate=1.0',
     '1764000003.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.0 duration=900.0 rate=1.0',
-    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns media event=play ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns media event=play tabId=abc ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
     '1764000005.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.1 duration=900.0 rate=1.0',
     '1764000007.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
   ].join('\n');
@@ -494,7 +495,7 @@ test('ZNS passive transport state and post-wake media time use an exact phase/de
   assert.deepEqual(report.transport_observation.after_wake_player_state, {
     ready: 4, paused: false, muted: false, volume: 0.75,
   });
-  assert.equal(report.transport_observation.after_wake_player_state_tab_association, 'unknown');
+  assert.equal(report.transport_observation.after_wake_player_state_tab_association, 'yes');
   assert.equal(report.transport_observation.media_time_samples_after_boundary, 2);
   assert.equal(report.transport_observation.media_time_advanced_after_boundary, 'yes');
   assert.equal(report.transport_observation.audio_output, 'not_tested');
@@ -514,11 +515,128 @@ test('ZNS passive transport state and post-wake media time use an exact phase/de
   assert.equal(incomplete.transport_observation.media_time_advanced_after_boundary, 'unknown');
 });
 
+test('ZNS transport stays on the marker navigation across later same-tab and other-tab routes', () => {
+  const serial = 'emulator-5554';
+  const marker = 'c'.repeat(32);
+  const raw = [
+    '1764000000.000 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+    '1764000000.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+    '1764000001.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.0 duration=900.0 rate=1.0',
+    '1764000003.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=3.0 duration=900.0 rate=1.0',
+  ];
+  const passive = spawnSync('python3', [logTool, '--parse'], {input: raw.join('\n'), encoding: 'utf8'});
+  assert.equal(passive.status, 0, passive.stderr);
+  const prepared = spawnSync('python3', [logTool, 'prepare-boundary', '--phase', 'cold_process',
+    '--device-serial', serial, '--marker-id', marker], {input: passive.stdout, encoding: 'utf8'});
+  const context = JSON.parse(prepared.stdout);
+  assert.equal(context.status, 'prepared');
+  const hash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+  const markerLine = `1764000004.000 1 1 I KfTvTestInput: boundary marker=${marker} phase=cold_process device=${hash(serial)} nav=${context.navigation_fingerprint} tab=${context.tab_fingerprint}`;
+  const args = ['--parse', '--boundary-context-json', JSON.stringify(context), '--marker-log-json', markerLine,
+    '--device-serial', serial, '--expected-phase', 'cold_process'];
+  const parse = (lines) => {
+    const result = spawnSync('python3', [logTool, ...args], {input: lines.join('\n'), encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  const sameTab = parse([
+    ...raw,
+    '1764000004.500 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media session deactivated tabId=abc',
+    '1764000004.700 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns media event=play tabId=abc ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+    '1764000005.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
+    '1764000006.000 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+    '1764000007.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000007.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=abc',
+    '1764000008.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=0.1 duration=900.0 rate=1.0',
+    '1764000009.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=1.1 duration=900.0 rate=1.0',
+  ]);
+  assert.equal(sameTab.transport_observation.top_level_route_reload_observed_same_tab, 'yes');
+  assert.deepEqual(sameTab.transport_observation.browser_media_session_events_after_boundary,
+    {activated: 1, deactivated: 1});
+  assert.equal(sameTab.transport_observation.browser_media_session_reactivation_after_boundary, 'yes');
+  assert.equal(sameTab.transport_observation.browser_media_session_cycle_after_boundary, 'yes');
+  assert.deepEqual(sameTab.transport_observation.after_wake_player_state,
+    {ready: 4, paused: false, muted: false, volume: 0.75});
+  assert.equal(sameTab.transport_observation.media_time_samples_after_boundary, 1);
+  assert.equal(sameTab.transport_observation.media_time_advanced_after_boundary, 'unknown');
+
+  const otherTab = parse([
+    ...raw,
+    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns media event=play tabId=abc ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+    '1764000005.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=5.0 duration=900.0 rate=1.0',
+    '1764000006.000 1234 1234 I KfMkIIGV:GvNav: page start tabId=other url=https://znsbahamas.com/',
+    '1764000007.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=other ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=no autoplay=false controls=true',
+    '1764000007.100 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=other',
+    '1764000008.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=6.0 duration=900.0 rate=1.0',
+    '1764000009.000 1234 1234 I KfMkIIGV:GvBrowserMedia: browser media position tabId=abc position=7.0 duration=900.0 rate=1.0',
+  ]);
+  assert.equal(otherTab.transport_observation.top_level_route_reload_observed_same_tab, 'no');
+  assert.equal(otherTab.transport_observation.subsequent_other_tab_route_start_count, 1);
+  assert.equal(otherTab.transport_observation.after_wake_player_state.paused, false);
+  assert.equal(otherTab.transport_observation.browser_media_session_reactivation_after_boundary, 'unknown');
+  assert.equal(otherTab.transport_observation.browser_media_session_telemetry_status_after_boundary, 'missing');
+  assert.equal(otherTab.transport_observation.media_time_advanced_after_boundary, 'yes');
+});
+
+test('ZNS refuses tabless post-wake transport claims and reports marker capture failure separately', () => {
+  const serial = 'emulator-5554';
+  const marker = 'd'.repeat(32);
+  const route = '1764000000.000 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/';
+  const state = '1764000000.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=true muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true';
+  const passive = spawnSync('python3', [logTool, '--parse'], {input: `${route}\n${state}`, encoding: 'utf8'});
+  const context = JSON.parse(spawnSync('python3', [logTool, 'prepare-boundary', '--phase', 'cold_process',
+    '--device-serial', serial, '--marker-id', marker], {input: passive.stdout, encoding: 'utf8'}).stdout);
+  const hash = (value) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+  const markerLine = `1764000004.000 1 1 I KfTvTestInput: boundary marker=${marker} phase=cold_process device=${hash(serial)} nav=${context.navigation_fingerprint} tab=${context.tab_fingerprint}`;
+  const args = ['--parse', '--boundary-context-json', JSON.stringify(context), '--marker-log-json', markerLine,
+    '--device-serial', serial, '--expected-phase', 'cold_process'];
+  const tabless = [route, state,
+    '1764000005.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=false muted=false volume=0.75 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+    '1764000005.100 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first ready=4 paused=false muted=false volume=0.75'];
+  const result = spawnSync('python3', [logTool, ...args], {input: tabless.join('\n'), encoding: 'utf8'});
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.transport_observation.after_wake_player_state_status, 'unknown');
+  assert.equal(receipt.transport_observation.after_wake_player_state, null);
+  assert.equal(receipt.transport_observation.single_helper_progression_event_after_boundary, 'unknown');
+
+  const failedArgs = [...args, '--marker-log-status', 'command_failed'];
+  const failed = JSON.parse(spawnSync('python3', [logTool, ...failedArgs], {input: `${route}\n${state}`, encoding: 'utf8'}).stdout);
+  assert.equal(failed.transport_observation.boundary_status, 'unknown');
+  assert.equal(failed.transport_observation.marker_log_capture_status, 'command_failed');
+
+  for (const nextRoute of [
+    'I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
+    '1764000005.000 1234 1234 I KfMkIIGV:GvNav: page start url=https://znsbahamas.com/',
+  ]) {
+    const ambiguous = JSON.parse(spawnSync('python3', [logTool, ...args], {
+      input: `${route}\n${state}\n${nextRoute}`, encoding: 'utf8',
+    }).stdout);
+    assert.equal(ambiguous.transport_observation.boundary_status, 'unknown');
+    assert.equal(ambiguous.transport_observation.boundary_validation_reason, 'route_start_timestamp_or_tab_missing');
+  }
+  const wrongRouteContext = {...context, page_start_epoch: context.page_start_epoch + 1};
+  const wrongContextArgs = [...args];
+  wrongContextArgs[wrongContextArgs.indexOf('--boundary-context-json') + 1] = JSON.stringify(wrongRouteContext);
+  const wrongContext = JSON.parse(spawnSync('python3', [logTool, ...wrongContextArgs], {
+    input: `${route}\n${state}`, encoding: 'utf8',
+  }).stdout);
+  assert.equal(wrongContext.transport_observation.boundary_validation_reason, 'route_context_mismatch');
+});
+
+test('ZNS player-state telemetry includes the owning tab as log-only context', () => {
+  assert.match(activitySource, /val diagnosticTabId = tabController\.findTabBySession\(session\)\?\.id \?: "unknown"/);
+  assert.match(activitySource, /zns media event=\$mediaEvent tabId=\$diagnosticTabId/);
+  assert.match(activitySource, /zns helper phase=\$phase mode=browser-first tabId=\$diagnosticTabId/);
+  assert.match(activitySource, /zns audio state event=volumechange tabId=\$diagnosticTabId/);
+});
+
 test('ZNS progression is not attributed to a new route when helper progress predates its page start', () => {
   const input = [
-    '11-14 12:00:00.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first ready=4 paused=false muted=true volume=1.0',
+    '11-14 12:00:00.000 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-video-time-advanced mode=browser-first tabId=abc ready=4 paused=false muted=true volume=1.0',
     '11-14 12:00:00.001 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/',
-    '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
+    '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=true controls=true',
   ].join('\n');
   const result = spawnSync('python3', [logTool, '--parse'], {input, encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);

@@ -36,7 +36,7 @@ LIFECYCLE_PHASES = {
 PHASE_PATTERN = re.compile(r"^zns helper phase=([a-z0-9-]+) mode=browser-first")
 STATE_PATTERN = re.compile(
     r"^zns helper phase=zns-embedded-observed mode=browser-first "
-    r"ready=([0-4]) paused=(true|false) muted=(true|false) "
+    r"(?:tabId=[A-Za-z0-9_-]{1,64} )?ready=([0-4]) paused=(true|false) muted=(true|false) "
     r"volume=(0(?:\.\d+)?|1(?:\.0+)?)"
 )
 MEDIA_STATE_PATTERN = re.compile(
@@ -60,7 +60,7 @@ HELPER_ACTIVE_PATTERN = re.compile(
 )
 VIDEO_DISCOVERY_PATTERN = re.compile(
     r"^zns video discovery phase=(zns-video-discovery|zns-video-discovery-window-ended) "
-    r"ageMs=(-1|[0-9]{1,5}) videoCount=(-1|[0-9]{1,2}) visibleVideoCount=(-1|[0-9]{1,2}) "
+    r"(?:tabId=[A-Za-z0-9_-]{1,64} )?ageMs=(-1|[0-9]{1,5}) videoCount=(-1|[0-9]{1,2}) visibleVideoCount=(-1|[0-9]{1,2}) "
     r"trigger=(video_inserted|video_changed|observer_unavailable|none) "
     r"reason=(deadline|pagehide|none) videoEverObserved=(true|false)\b"
 )
@@ -147,9 +147,12 @@ def validate_boundary_marker(marker_log, context, capture_status, current_device
     phase, marker_id = context.get("phase"), context.get("marker_id")
     device_fp, nav_fp, tab_fp = (context.get(key) for key in
                                  ("device_fingerprint", "navigation_fingerprint", "tab_fingerprint"))
+    context_route_epoch = context.get("page_start_epoch")
     if (phase not in BOUNDARY_PHASES or (expected_phase and phase != expected_phase)
             or not MARKER_ID.fullmatch(str(marker_id))
-            or not all(FINGERPRINT.fullmatch(str(value)) for value in (device_fp, nav_fp, tab_fp))):
+            or not all(FINGERPRINT.fullmatch(str(value)) for value in (device_fp, nav_fp, tab_fp))
+            or not isinstance(context_route_epoch, (int, float))
+            or not 0 <= context_route_epoch <= 4102444800):
         return {**unknown, "reason": "boundary_context_malformed"}
     if current_device_serial is None:
         return {**unknown, "reason": "device_identity_unavailable"}
@@ -174,11 +177,16 @@ def validate_boundary_marker(marker_log, context, capture_status, current_device
         return {**unknown, "reason": "marker_context_mismatch"}
     if expected_phase is not None and actual_phase != expected_phase:
         return {**unknown, "reason": "marker_context_mismatch"}
-    before = [item for item in page_starts if item[0] is not None and item[0] <= epoch]
+    # A page start with no timestamp or tab ID could be newer than the marker.
+    # Do not discard it and silently keep an older route binding.
+    if any(timestamp is None or tab_id is None for timestamp, tab_id in page_starts):
+        return {**unknown, "reason": "route_start_timestamp_or_tab_missing"}
+    before = [item for item in page_starts if item[0] <= epoch]
     if not before:
         return {**unknown, "reason": "route_context_missing_before_marker"}
     route_epoch, route_tab = before[-1]
-    if (route_tab is None or navigation_fingerprint(route_epoch, route_tab) != nav_fp
+    if (abs(float(route_epoch) - float(context_route_epoch)) > 0.000001
+            or navigation_fingerprint(route_epoch, route_tab) != nav_fp
             or fingerprint(route_tab) != tab_fp):
         return {**unknown, "reason": "route_context_mismatch"}
     age = epoch - route_epoch
@@ -186,7 +194,8 @@ def validate_boundary_marker(marker_log, context, capture_status, current_device
         return {**unknown, "reason": "marker_stale_for_current_navigation"}
     return {"status": "verified", "reason": "exact_marker_matches_phase_device_navigation_and_tab",
             "epoch": epoch, "phase": phase, "navigation_fingerprint": nav_fp,
-            "tab_fingerprint": tab_fp}
+            "tab_fingerprint": tab_fp, "route_epoch": float(route_epoch),
+            "_route_tab_id": route_tab}
 
 
 def sanitize(text, capture_status="complete", boundary_context=None, marker_log="",
@@ -198,7 +207,9 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     autoplay_permissions = []
     audio_state_changes = []
     player_state_events = []
+    media_state_events = []
     media_event_records = []
+    browser_media_session_events = []
     media_positions = []
     helper_initial_state = None
     video_discovery_events = []
@@ -239,7 +250,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
                 if phase in PHASE_SET and phase not in phases:
                     phases.append(phase)
                 if phase in PHASE_SET:
-                    phase_events.append((timestamp, phase))
+                    phase_events.append((timestamp, phase, tab_id))
                 if phase in LIFECYCLE_PHASES:
                     lifecycle.add(LIFECYCLE_PHASES[phase])
             helper_active_match = HELPER_ACTIVE_PATTERN.match(message)
@@ -265,7 +276,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
             state_match = STATE_PATTERN.match(message)
             if state_match:
                 phases.append("zns-embedded-observed") if "zns-embedded-observed" not in phases else None
-                phase_events.append((timestamp, "zns-embedded-observed"))
+                phase_events.append((timestamp, "zns-embedded-observed", tab_id))
             player_state_match = PLAYER_STATE_PATTERN.search(message) if (
                 state_match or "zns helper phase=zns-embedded-playing" in message
                 or "zns helper phase=zns-audio-state" in message
@@ -286,6 +297,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
                 muted_before, muted_after, volume_before, volume_after, input_kind, input_age = audio_change_match.groups()
                 audio_state_changes.append({
                     "epoch": timestamp,
+                    "tab_id": tab_id,
                     "muted_before": muted_before == "true",
                     "muted_after": muted_after == "true",
                     "volume_before": float(volume_before),
@@ -306,6 +318,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
                     "autoplay": autoplay == "true",
                     "controls": controls == "true",
                 }
+                media_state_events.append((timestamp, media_state.copy(), tab_id))
             event_match = MEDIA_EVENT_PATTERN.match(message)
             if event_match and event_match.group(1) in MEDIA_EVENTS:
                 event_name = event_match.group(1)
@@ -331,14 +344,18 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
                 observed.add("zns_navigation_requested")
                 record_launch_event("zns_navigation_requested", timestamp)
         if tag == "GvBrowserMedia":
+            if "browser media session activated" in message:
+                browser_media_session_events.append((timestamp, "activated", tab_id))
+            elif "browser media session deactivated" in message:
+                browser_media_session_events.append((timestamp, "deactivated", tab_id))
             position_match = POSITION_PATTERN.match(message)
             if position_match:
                 try:
                     position, duration, rate = map(float, position_match.groups())
                 except ValueError:
                     position = duration = rate = -1
-                if (timestamp is not None and 0 <= position <= 86400
-                        and 0 <= duration <= 86400 and -16 <= rate <= 16):
+                if (0 <= position <= 86400 and 0 <= duration <= 86400
+                        and -16 <= rate <= 16):
                     media_positions.append((timestamp, position, rate, tab_id))
         if tag == "GvNav":
             if "launch url loaded " in message and zns_root_url_in(message):
@@ -363,20 +380,39 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     capture_complete = capture_status == "complete"
     current_route_start, current_route_tab = route_page_starts[-1] if route_page_starts else (None, None)
     current_phase_events = [
-        (timestamp, phase) for timestamp, phase in phase_events
+        (timestamp, phase, tab_id) for timestamp, phase, tab_id in phase_events
         if current_route_start is not None and timestamp is not None and timestamp >= current_route_start
+        and current_route_tab is not None and tab_id == current_route_tab
     ]
-    current_phase_set = {phase for _, phase in current_phase_events}
+    current_phase_set = {phase for _, phase, _ in current_phase_events}
     # A helper/media marker is current-phase evidence only when it follows the
     # exact official top-level route's page-start event in this log capture.
     phases = [phase for phase in PHASES if phase in current_phase_set]
     navigation_started = "yes" if route_page_starts else "no" if capture_complete else "unknown"
+    route_state_events = [
+        item for item in player_state_events
+        if current_route_start is not None and current_route_tab is not None
+        and item[0] is not None and item[0] >= current_route_start and item[2] == current_route_tab
+    ]
+    route_media_state_events = [
+        item for item in media_state_events
+        if current_route_start is not None and current_route_tab is not None
+        and item[0] is not None and item[0] >= current_route_start and item[2] == current_route_tab
+    ]
+    player_state = route_state_events[-1][1] if route_state_events else None
+    media_state = route_media_state_events[-1][1] if route_media_state_events else None
+    route_media_events = [
+        item for item in media_event_records
+        if current_route_start is not None and current_route_tab is not None
+        and item[0] is not None and item[0] >= current_route_start and item[2] == current_route_tab
+    ]
+    media_events = {event for _, event, _ in route_media_events}
     timed_stops = [timestamp for timestamp, tab in route_page_stops
                    if timestamp is not None and current_route_start is not None and timestamp >= current_route_start
-                   and (current_route_tab is None or tab is None or tab == current_route_tab)]
+                   and current_route_tab is not None and tab == current_route_tab]
     timed_failures = [timestamp for timestamp, tab in route_page_failures
                       if timestamp is not None and current_route_start is not None and timestamp >= current_route_start
-                      and (current_route_tab is None or tab is None or tab == current_route_tab)]
+                      and current_route_tab is not None and tab == current_route_tab]
     route_start_associated = current_route_start is not None and current_route_tab is not None and capture_complete
     navigation_completed = "yes" if timed_stops else "no" if capture_complete and route_start_associated else "unknown"
     navigation_failed = "yes" if timed_failures else "no" if capture_complete and route_start_associated else "unknown"
@@ -384,7 +420,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
         name: ("yes" if name in lifecycle else "no") if capture_complete else ("yes" if name in lifecycle else "unknown")
         for name in LIFECYCLE_PHASES.values()
     }
-    media_observed = "yes" if media_state is not None else "no" if capture_complete else "unknown"
+    media_observed = "yes" if media_state is not None else "unknown" if route_page_starts else "no" if capture_complete else "unknown"
     events_observed = "yes" if media_events else "no" if media_state is not None and capture_complete else "unknown"
     media_diagnostics = {
         "observed": media_observed,
@@ -430,14 +466,12 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
 
     phase_times = {}
     if route_start_associated:
-        for timestamp, phase in current_phase_events:
+        for timestamp, phase, _ in current_phase_events:
             if timestamp is not None and phase not in phase_times:
                 phase_times[phase] = timestamp
     media_event_times = {}
-    for timestamp, event, tab in media_event_records:
-        if (timestamp is not None and current_route_start is not None and timestamp >= current_route_start
-                and (current_route_tab is None or tab is None or tab == current_route_tab)):
-            media_event_times.setdefault(event, timestamp)
+    for timestamp, event, _ in route_media_events:
+        media_event_times.setdefault(event, timestamp)
     nav_request_time = launch_event_times.get("zns_navigation_requested")
     browser_session_time = launch_event_times.get("browser_session_configured")
     browser_view_time = launch_event_times.get("browser_view_attached")
@@ -469,24 +503,44 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     }
     anchor_valid = boundary.get("status") == "verified"
     anchor_epoch = boundary.get("epoch") if anchor_valid else None
+    anchor_route_epoch = boundary.get("route_epoch") if anchor_valid else None
+    anchor_tab_id = boundary.get("_route_tab_id") if anchor_valid else None
+    later_same_tab_starts = [
+        (timestamp, tab_id) for timestamp, tab_id in route_page_starts
+        if anchor_valid and timestamp is not None and timestamp > anchor_epoch and tab_id == anchor_tab_id
+    ]
+    later_other_tab_starts = [
+        (timestamp, tab_id) for timestamp, tab_id in route_page_starts
+        if anchor_valid and timestamp is not None and timestamp > anchor_epoch and tab_id != anchor_tab_id
+    ]
+    route_window_end = min((timestamp for timestamp, _ in later_same_tab_starts), default=None)
+
+    def belongs_to_anchor_navigation(timestamp, tab_id, after_boundary=False):
+        if (not anchor_valid or timestamp is None or tab_id is None or tab_id != anchor_tab_id
+                or anchor_route_epoch is None or timestamp < anchor_route_epoch):
+            return False
+        if after_boundary and timestamp <= anchor_epoch:
+            return False
+        if not after_boundary and timestamp > anchor_epoch:
+            return False
+        return route_window_end is None or timestamp < route_window_end
+
     baseline_state = None
     after_boundary_state = None
-    if anchor_valid and current_route_tab is not None:
+    if anchor_valid and anchor_tab_id is not None:
         before_states = [item for item in player_state_events
-                         if item[0] is not None and item[0] <= anchor_epoch
-                         and (item[2] is None or item[2] == current_route_tab)]
+                         if belongs_to_anchor_navigation(item[0], item[2])]
         after_states = [item for item in player_state_events
-                        if item[0] is not None and item[0] > anchor_epoch
-                        and (item[2] is None or item[2] == current_route_tab)]
+                        if belongs_to_anchor_navigation(item[0], item[2], after_boundary=True)]
         baseline_state = before_states[-1][1] if before_states else None
         after_boundary_state = after_states[-1][1] if after_states else None
     elif not anchor_requested:
         baseline_state = player_state
 
     after_positions = [item for item in media_positions
-                       if anchor_valid and item[0] > anchor_epoch and current_route_tab is not None and item[3] == current_route_tab]
+                       if belongs_to_anchor_navigation(item[0], item[3], after_boundary=True)]
     pre_positions = [item for item in media_positions
-                     if anchor_valid and item[0] <= anchor_epoch and current_route_tab is not None and item[3] == current_route_tab]
+                     if belongs_to_anchor_navigation(item[0], item[3])]
     post_position_advanced = "unknown"
     post_position_reset = "unknown"
     if capture_complete and anchor_valid and len(after_positions) >= 2:
@@ -499,16 +553,84 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
             post_position_reset = "yes"
             post_position_advanced = "unknown"
 
-    post_helper_progression = "unknown"
-    if anchor_valid:
-        if any(timestamp is not None and timestamp > anchor_epoch and phase == "zns-video-time-advanced"
-               for timestamp, phase in phase_events):
-            post_helper_progression = "yes"
-    audio_changes_after_boundary = [
-        {key: value for key, value in event.items() if key != "epoch"}
-        for event in audio_state_changes
-        if anchor_valid and event.get("epoch") is not None and event["epoch"] > anchor_epoch
+    post_route_helper_events = [
+        (timestamp, phase) for timestamp, phase, tab_id in phase_events
+        if belongs_to_anchor_navigation(timestamp, tab_id, after_boundary=True)
     ]
+    post_helper_events = [
+        (timestamp, phase) for timestamp, phase, tab_id in phase_events
+        if phase == "zns-video-time-advanced" and belongs_to_anchor_navigation(
+            timestamp, tab_id, after_boundary=True)
+    ]
+    post_helper_progression = (
+        "yes" if post_helper_events else
+        "no" if post_route_helper_events and capture_complete and anchor_valid else "unknown"
+    )
+    audio_changes_after_boundary = [
+        {key: value for key, value in event.items() if key not in {"epoch", "tab_id"}}
+        for event in audio_state_changes
+        if belongs_to_anchor_navigation(event.get("epoch"), event.get("tab_id"), after_boundary=True)
+    ]
+    after_session_events = [
+        (timestamp, event) for timestamp, event, tab_id in browser_media_session_events
+        if belongs_to_anchor_navigation(timestamp, tab_id, after_boundary=True)
+    ]
+    session_counts = {
+        event: sum(1 for _, observed in after_session_events if observed == event)
+        for event in ("activated", "deactivated")
+    }
+    if not capture_complete or not anchor_valid:
+        session_counts = {event: None for event in session_counts}
+    unassociated_session_event_after_boundary = anchor_valid and any(
+        (timestamp is None or timestamp > anchor_epoch) and (tab_id is None or tab_id == anchor_tab_id)
+        for timestamp, _, tab_id in browser_media_session_events
+    )
+    session_telemetry_status = (
+        "observed" if after_session_events else
+        "unknown" if unassociated_session_event_after_boundary or not capture_complete or not anchor_valid else "missing"
+    )
+    session_reactivation = (
+        "yes" if session_counts.get("activated", 0) else
+        "no" if session_telemetry_status == "observed" else "unknown"
+    )
+    session_cycle = (
+        "yes" if session_counts.get("activated", 0) and session_counts.get("deactivated", 0) else
+        "no" if session_telemetry_status == "observed" else "unknown"
+    )
+    route_reload = (
+        "yes" if later_same_tab_starts else "no" if capture_complete and anchor_valid else "unknown"
+    )
+    baseline_state_status = (
+        "observed" if baseline_state is not None else
+        "unknown" if any((item[0] is None or (anchor_valid and item[0] <= anchor_epoch)) and item[2] is None
+                         for item in player_state_events) else
+        "missing" if capture_complete and anchor_valid else "unknown"
+    )
+    after_state_status = (
+        "observed" if after_boundary_state is not None else
+        "unknown" if any((item[0] is None or (anchor_valid and item[0] > anchor_epoch)) and item[2] is None
+                         for item in player_state_events) else
+        "missing" if capture_complete and anchor_valid else "unknown"
+    )
+    unassociated_positions_after_boundary = anchor_valid and any(
+        (timestamp is None or timestamp > anchor_epoch) and (tab_id is None or tab_id == anchor_tab_id)
+        for timestamp, _, _, tab_id in media_positions
+    )
+    unassociated_helper_progress_after_boundary = anchor_valid and any(
+        phase == "zns-video-time-advanced"
+        and (timestamp is None or timestamp > anchor_epoch)
+        and (tab_id is None or tab_id == anchor_tab_id)
+        for timestamp, phase, tab_id in phase_events
+    )
+    unassociated_audio_after_boundary = anchor_valid and any(
+        (event.get("epoch") is None or event["epoch"] > anchor_epoch)
+        and (event.get("tab_id") is None or event.get("tab_id") == anchor_tab_id)
+        for event in audio_state_changes
+    )
+    helper_progress_telemetry_status = (
+        "observed" if post_route_helper_events else
+        "unknown" if unassociated_helper_progress_after_boundary or not capture_complete or not anchor_valid else "missing"
+    )
     return {
         "capture_status": capture_status if capture_status in ("complete", "truncated", "incomplete") else "incomplete",
         "observation_phases": phases,
@@ -520,7 +642,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
         "helper_initial_state": helper_initial_state,
         "video_discovery_events": video_discovery_events,
         "player_state": player_state,
-        "player_state_sample_epoch": player_state_events[-1][0] if player_state_events else None,
+        "player_state_sample_epoch": route_state_events[-1][0] if route_state_events else None,
         "current_route_binding": {
             "status": "associated" if capture_complete and current_route_start is not None and current_route_tab is not None else "ambiguous" if capture_complete and route_page_starts else "unknown",
             "navigation_fingerprint": navigation_fingerprint(current_route_start, current_route_tab) if current_route_start is not None and current_route_tab else None,
@@ -534,20 +656,45 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
             "boundary_kind": "pre_dispatch_timestamp_boundary" if anchor_requested else "not_requested",
             "boundary_status": "verified" if anchor_valid else "unknown" if anchor_requested else "not_applicable",
             "boundary_validation_reason": boundary.get("reason", "not_applicable"),
+            "marker_log_capture_status": marker_log_status if anchor_requested else "not_requested",
             "boundary_phase": boundary.get("phase", "unknown"),
             "device_navigation_tab_binding": "verified" if anchor_valid else "unknown" if anchor_requested else "not_applicable",
+            "navigation_fingerprint": boundary.get("navigation_fingerprint") if anchor_valid else None,
+            "tab_fingerprint": boundary.get("tab_fingerprint") if anchor_valid else None,
             "exact_input_delivery_time_observed": False if anchor_requested else None,
             "boundary_description": "timestamped immediately before the adb input command; input delivery time is not measured" if anchor_requested else "not_applicable",
             "passive_player_state": baseline_state,
+            "passive_player_state_status": baseline_state_status if anchor_requested else "unknown",
             "passive_player_state_observed": "yes" if baseline_state is not None else "unknown",
             "after_wake_player_state": after_boundary_state,
+            "after_wake_player_state_status": after_state_status if anchor_requested else "unknown",
             "after_wake_player_state_observed": "yes" if after_boundary_state is not None else "unknown",
-            "after_wake_player_state_tab_association": "yes" if anchor_valid and current_route_tab is not None and any(item[0] is not None and item[0] > anchor_epoch and item[2] == current_route_tab for item in player_state_events) else "unknown",
+            "after_wake_player_state_tab_association": "yes" if after_boundary_state is not None else "unknown",
+            "top_level_route_reload_observed_same_tab": route_reload,
+            "subsequent_same_tab_route_start_count": len(later_same_tab_starts) if capture_complete and anchor_valid else None,
+            "subsequent_other_tab_route_start_count": len(later_other_tab_starts) if capture_complete and anchor_valid else None,
+            "browser_media_session_events_after_boundary": session_counts,
+            "browser_media_session_reactivation_after_boundary": session_reactivation,
+            "browser_media_session_cycle_after_boundary": session_cycle,
+            "browser_media_session_telemetry_status_after_boundary": (
+                session_telemetry_status
+            ),
             "media_time_samples_after_boundary": len(after_positions) if capture_complete and anchor_valid else None,
             "media_time_advanced_after_boundary": post_position_advanced,
             "media_time_counter_reset_after_boundary": post_position_reset,
-            "single_helper_progression_event_after_boundary": post_helper_progression,
+            "media_time_sample_association_status_after_boundary": (
+                "observed" if after_positions else
+                "unknown" if unassociated_positions_after_boundary or not capture_complete or not anchor_valid else "missing"
+            ),
+            "single_helper_progression_event_after_boundary": (
+                "unknown" if unassociated_helper_progress_after_boundary and not post_helper_events else post_helper_progression
+            ),
+            "helper_progress_telemetry_status_after_boundary": helper_progress_telemetry_status,
             "audio_state_changes_after_boundary": audio_changes_after_boundary,
+            "audio_state_change_telemetry_status_after_boundary": (
+                "observed" if audio_changes_after_boundary else
+                "unknown" if unassociated_audio_after_boundary or not capture_complete or not anchor_valid else "missing"
+            ),
             "audio_output": "not_tested",
         },
         "provider_navigation": navigation_observations,
@@ -591,10 +738,12 @@ def capture_logcat(boundary_context=None, expected_phase=None):
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
     pid_text = pid_result.stdout.decode("ascii", errors="ignore").strip().split()
     if pid_result.returncode != 0 or not pid_text or not re.fullmatch(r"\d{1,10}", pid_text[0]):
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
     try:
         process = subprocess.Popen(
             # Read the retained app log from the earlier logcat clear. A
@@ -605,7 +754,8 @@ def capture_logcat(boundary_context=None, expected_phase=None):
             stderr=subprocess.DEVNULL,
         )
     except OSError:
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
 
     deadline = time.monotonic() + LOG_CAPTURE_TIMEOUT_SECONDS
     truncated = False
@@ -633,7 +783,7 @@ def capture_logcat(boundary_context=None, expected_phase=None):
                 process.wait()
                 process.stdout.close()
                 return sanitize("\n".join(selected_lines), "incomplete", boundary_context=boundary_context,
-                                expected_phase=expected_phase)
+                                expected_phase=expected_phase, marker_log_status="not_attempted")
             chunk = os.read(process.stdout.fileno(), 8192)
             if not chunk:
                 break
@@ -666,14 +816,14 @@ def capture_logcat(boundary_context=None, expected_phase=None):
     process.stdout.close()
     if truncated:
         return sanitize("\n".join(selected_lines), "truncated", boundary_context=boundary_context,
-                        expected_phase=expected_phase)
+                        expected_phase=expected_phase, marker_log_status="not_attempted")
     try:
         return_code = process.wait(timeout=max(0.1, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
         return sanitize("\n".join(selected_lines), "incomplete", boundary_context=boundary_context,
-                        expected_phase=expected_phase)
+                        expected_phase=expected_phase, marker_log_status="not_attempted")
     status = "complete" if return_code == 0 else "incomplete"
     marker_log = ""
     marker_log_status = "command_succeeded"

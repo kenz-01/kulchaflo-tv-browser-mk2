@@ -83,11 +83,14 @@ def validate_boundary_marker(text, marker_log, context, capture_status,
     device_fp = context.get("device_fingerprint")
     nav_fp = context.get("navigation_fingerprint")
     tab_fp = context.get("tab_fingerprint")
+    context_route_epoch = context.get("page_start_epoch")
     if (phase not in BOUNDARY_PHASES or (expected_phase and phase != expected_phase)
             or not MARKER_ID.fullmatch(str(marker_id))
             or not FINGERPRINT.fullmatch(str(device_fp))
             or not FINGERPRINT.fullmatch(str(nav_fp))
-            or not FINGERPRINT.fullmatch(str(tab_fp))):
+            or not FINGERPRINT.fullmatch(str(tab_fp))
+            or not isinstance(context_route_epoch, (int, float))
+            or not 0 <= context_route_epoch <= 4102444800):
         return {**unknown, "reason": "boundary_context_malformed"}
     if current_device_serial is None:
         return {**unknown, "reason": "device_identity_unavailable"}
@@ -126,13 +129,18 @@ def validate_boundary_marker(text, marker_log, context, capture_status,
         tab_match = TAB_ID.search(message)
         timestamp = float(timestamp_match.group(1)) if timestamp_match else None
         page_starts.append((timestamp, tab_match.group(1) if tab_match else None))
-    before_marker = [item for item in page_starts if item[0] is None or item[0] <= marker_epoch]
+    # An untimed or tabless route event could be newer than the marker.
+    # Retain an unknown boundary rather than silently reusing an older route.
+    if any(timestamp is None or tab_id is None for timestamp, tab_id in page_starts):
+        return {**unknown, "reason": "route_start_timestamp_or_tab_missing"}
+    before_marker = [item for item in page_starts if item[0] <= marker_epoch]
     if not before_marker:
         return {**unknown, "reason": "route_context_missing_before_marker"}
     current_start, current_tab = before_marker[-1]
     if current_start is None or current_tab is None:
         return {**unknown, "reason": "route_context_ambiguous_before_marker"}
-    if (navigation_fingerprint(current_start, current_tab) != nav_fp
+    if (abs(float(current_start) - float(context_route_epoch)) > 0.000001
+            or navigation_fingerprint(current_start, current_tab) != nav_fp
             or fingerprint(current_tab) != tab_fp):
         return {**unknown, "reason": "route_context_mismatch"}
     age = marker_epoch - current_start
@@ -140,7 +148,8 @@ def validate_boundary_marker(text, marker_log, context, capture_status,
         return {**unknown, "reason": "marker_stale_for_current_navigation"}
     return {"status": "verified", "reason": "exact_marker_matches_phase_device_navigation_and_tab",
             "epoch": marker_epoch, "phase": phase, "navigation_fingerprint": nav_fp,
-            "tab_fingerprint": tab_fp}
+            "tab_fingerprint": tab_fp, "route_epoch": float(current_start),
+            "_route_tab_id": current_tab}
 
 
 def official_route(message):
@@ -316,17 +325,44 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     anchor_requested = boundary_context is not None
     anchor_valid = boundary.get("status") == "verified"
     anchor_epoch = boundary.get("epoch") if anchor_valid else None
+    anchor_route_epoch = boundary.get("route_epoch") if anchor_valid else None
+    anchor_tab_id = boundary.get("_route_tab_id") if anchor_valid else None
     if anchor_requested:
-        before_pages = [value for value, _ in page_starts if value is not None and anchor_valid and value <= anchor_epoch]
-        after_pages = [value for value, _ in page_starts if value is not None and anchor_valid and value > anchor_epoch]
-        before_stops = [value for value, _ in page_stops if value is not None and anchor_valid and value <= anchor_epoch]
-        after_stops = [value for value, _ in page_stops if value is not None and anchor_valid and value > anchor_epoch]
-        before_positions = [item for item in associated_positions if item[0] is not None and anchor_valid and item[0] <= anchor_epoch]
-        after_positions = [item for item in associated_positions if item[0] is not None and anchor_valid and item[0] > anchor_epoch]
-        before_events = [item for item in media_events if item[0] is not None and anchor_valid and item[0] <= anchor_epoch]
-        after_events = [item for item in media_events if item[0] is not None and anchor_valid and item[0] > anchor_epoch]
+        later_same_tab_starts = [item for item in page_starts
+                                 if anchor_valid and item[0] > anchor_epoch and item[1] == anchor_tab_id]
+        later_other_tab_starts = [item for item in page_starts
+                                  if anchor_valid and item[0] > anchor_epoch and item[1] != anchor_tab_id]
+        route_window_end = min((item[0] for item in later_same_tab_starts), default=None)
+
+        def belongs_to_anchor_navigation(timestamp, tab_id, after_boundary=False):
+            if (not anchor_valid or timestamp is None or tab_id is None or tab_id != anchor_tab_id
+                    or anchor_route_epoch is None or timestamp < anchor_route_epoch):
+                return False
+            if after_boundary and timestamp <= anchor_epoch:
+                return False
+            if not after_boundary and timestamp > anchor_epoch:
+                return False
+            return route_window_end is None or timestamp < route_window_end
+
+        before_pages = [value for value, tab in page_starts if belongs_to_anchor_navigation(value, tab)]
+        after_pages = [value for value, tab in page_starts
+                       if belongs_to_anchor_navigation(value, tab, after_boundary=True)]
+        before_stops = [value for value, tab in page_stops if belongs_to_anchor_navigation(value, tab)]
+        after_stops = [value for value, tab in page_stops
+                       if belongs_to_anchor_navigation(value, tab, after_boundary=True)]
+        before_positions = [item for item in positions if belongs_to_anchor_navigation(item[0], item[3])]
+        after_positions = [item for item in positions
+                           if belongs_to_anchor_navigation(item[0], item[3], after_boundary=True)]
+        before_events = [item for item in media_events if belongs_to_anchor_navigation(item[0], item[2])]
+        after_events = [item for item in media_events
+                        if belongs_to_anchor_navigation(item[0], item[2], after_boundary=True)]
         selected_alignment = [item for item in alignment_events if item[0] is not None and anchor_valid and item[0] > anchor_epoch]
     else:
+        later_same_tab_starts = []
+        later_other_tab_starts = []
+        route_window_end = None
+        def belongs_to_anchor_navigation(timestamp, tab_id, after_boundary=False):
+            return False
         before_pages = list(page_starts)
         after_pages = []
         before_stops = list(page_stops)
@@ -365,29 +401,14 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     elif complete and page_starts:
         current_route_binding["status"] = "ambiguous"
 
-    boundary_tab_fp = boundary_context.get("tab_fingerprint") if isinstance(boundary_context, dict) else None
-    after_route_starts_same_tab = [
-        item for item in page_starts
-        if anchor_valid and item[0] is not None and item[0] > anchor_epoch
-        and item[1] is not None and FINGERPRINT.fullmatch(str(boundary_tab_fp))
-        and fingerprint(item[1]) == boundary_tab_fp
-    ]
-    after_route_starts_other_tab = [
-        item for item in page_starts
-        if anchor_valid and item[0] is not None and item[0] > anchor_epoch
-        and item[1] is not None and FINGERPRINT.fullmatch(str(boundary_tab_fp))
-        and fingerprint(item[1]) != boundary_tab_fp
-    ]
     route_reload_observed = (
-        "yes" if after_route_starts_same_tab
+        "yes" if later_same_tab_starts
         else "no" if complete and anchor_valid
         else "unknown"
     )
     boundary_media_events = [
         item for item in media_events
-        if anchor_valid and item[0] is not None and item[0] > anchor_epoch
-        and item[2] is not None and FINGERPRINT.fullmatch(str(boundary_tab_fp))
-        and fingerprint(item[2]) == boundary_tab_fp
+        if belongs_to_anchor_navigation(item[0], item[2], after_boundary=True)
     ]
     boundary_event_counts = {
         event: sum(1 for _, observed, _ in boundary_media_events if observed == event)
@@ -395,29 +416,44 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
     }
     if not complete or not anchor_valid:
         boundary_event_counts = {event: None for event in boundary_event_counts}
+    ambiguous_media_after_boundary = anchor_valid and any(
+        (item[0] is None or item[0] > anchor_epoch)
+        and (item[2] is None or item[2] == anchor_tab_id)
+        for item in media_events
+    )
+    ambiguous_position_after_boundary = anchor_valid and any(
+        (item[0] is None or item[0] > anchor_epoch) and (item[3] is None or item[3] == anchor_tab_id)
+        for item in positions
+    )
+    media_event_association_status = (
+        "observed" if boundary_media_events else
+        "unknown" if not complete or not anchor_valid or ambiguous_media_after_boundary else "missing"
+    )
+    position_association_status = (
+        "observed" if after_positions else
+        "unknown" if not complete or not anchor_valid or ambiguous_position_after_boundary else "missing"
+    )
+    media_session_reactivation = (
+        "yes" if boundary_event_counts.get("activated", 0) else
+        "no" if media_event_association_status == "observed" and not ambiguous_media_after_boundary else "unknown"
+    )
     media_session_cycle = (
         "yes" if boundary_event_counts.get("deactivated", 0) and boundary_event_counts.get("activated", 0)
-        else "no" if complete and anchor_valid and boundary_event_counts.get("deactivated") == 0
-        and boundary_event_counts.get("activated") == 0 else "unknown"
+        else "no" if media_event_association_status == "observed" and not ambiguous_media_after_boundary else "unknown"
     )
     boundary_alignment_count = (
         sum(1 for timestamp, _, _ in alignment_events if timestamp is not None and timestamp > anchor_epoch)
         if complete and anchor_valid else None
     )
-    boundary_tab_positions = [
-        item for item in positions
-        if anchor_valid and item[0] is not None and item[2] is not None
-        and item[3] is not None and FINGERPRINT.fullmatch(str(boundary_tab_fp))
-        and fingerprint(item[3]) == boundary_tab_fp
-    ]
-    before_boundary_tab_positions = [item for item in boundary_tab_positions if item[0] <= anchor_epoch]
-    after_boundary_tab_positions = [item for item in boundary_tab_positions if item[0] > anchor_epoch]
     position_reset_after_boundary = "unknown"
-    if complete and anchor_valid and before_boundary_tab_positions and after_boundary_tab_positions:
+    if complete and anchor_valid and before_positions and after_positions:
         position_reset_after_boundary = (
-            "yes" if after_boundary_tab_positions[0][1] + 0.25 < before_boundary_tab_positions[-1][1]
+            "yes" if after_positions[0][1] + 0.25 < before_positions[-1][1]
             else "no"
         )
+    _, reset_within_post_samples = progression(after_positions, complete)
+    if reset_within_post_samples == "yes":
+        position_reset_after_boundary = "yes"
 
     # The marker is immediately before input dispatch, not its delivery time.
     # These fields describe only samples after that timestamp boundary.
@@ -438,6 +474,7 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
             "kind": "pre_dispatch_timestamp_boundary" if anchor_requested else "none",
             "status": "verified" if anchor_valid else "unknown" if anchor_requested else "not_applicable",
             "validation_reason": boundary.get("reason", "not_applicable"),
+            "marker_log_capture_status": marker_log_status if anchor_requested else "not_requested",
             "phase": boundary.get("phase", "unknown"),
             "device_navigation_tab_binding": "verified" if anchor_valid else "unknown" if anchor_requested else "not_applicable",
             "after_boundary_is_exclusive": True if anchor_requested and anchor_valid else None,
@@ -480,14 +517,17 @@ def sanitize(text, capture_status="complete", boundary_context=None, marker_log=
             "top_level_route_reload_observed_same_tab": route_reload_observed,
             "player_instance_reload_observed": "not_observable_from_current_app_instrumentation",
             "embedded_frame_reload_observed": "not_observable_from_top_level_app_logs",
+            "same_tab_media_session_reactivation_observed": media_session_reactivation,
             "same_tab_media_session_cycle_observed": media_session_cycle,
-            "top_level_route_start_count_same_tab": len(after_route_starts_same_tab) if complete and anchor_valid else None,
-            "top_level_route_start_count_other_tab": len(after_route_starts_other_tab) if complete and anchor_valid else None,
+            "top_level_route_start_count_same_tab": len(later_same_tab_starts) if complete and anchor_valid else None,
+            "top_level_route_start_count_other_tab": len(later_other_tab_starts) if complete and anchor_valid else None,
             "media_session_events_same_tab": boundary_event_counts,
+            "media_session_event_association_status_same_tab": media_event_association_status,
             "viewport_alignment_event_count": boundary_alignment_count,
             "position_reset_same_tab": position_reset_after_boundary,
-            "position_samples_before_boundary_same_tab": len(before_boundary_tab_positions) if complete and anchor_valid else None,
-            "position_samples_after_boundary_same_tab": len(after_boundary_tab_positions) if complete and anchor_valid else None,
+            "position_samples_before_boundary_same_tab": len(before_positions) if complete and anchor_valid else None,
+            "position_samples_after_boundary_same_tab": len(after_positions) if complete and anchor_valid else None,
+            "position_sample_association_status_same_tab": position_association_status,
         },
         "input_phase": {
             "at_or_before_pre_dispatch_boundary": {
@@ -553,14 +593,17 @@ def capture_logcat(boundary_context=None, expected_phase=None):
     try:
         pid_result = subprocess.run(["adb", "shell", "pidof", "com.kulchaflo.tv.mk2.gv"], check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3, text=True)
     except (OSError, subprocess.TimeoutExpired):
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
     pids = pid_result.stdout.strip().split()
     if pid_result.returncode != 0 or not pids or not re.fullmatch(r"\d{1,10}", pids[0]):
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
     try:
         process = subprocess.Popen(["adb", "logcat", "-d", "-v", "epoch", "--pid", pids[0]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase)
+        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+                        marker_log_status="not_attempted")
     deadline = time.monotonic() + CAPTURE_SECONDS
     scanned = 0
     truncated = False
@@ -574,7 +617,7 @@ def capture_logcat(boundary_context=None, expected_phase=None):
                 process.kill()
                 process.wait()
                 return sanitize("\n".join(selected), "incomplete", boundary_context=boundary_context,
-                                expected_phase=expected_phase)
+                                expected_phase=expected_phase, marker_log_status="not_attempted")
             chunk = os.read(process.stdout.fileno(), 8192)
             if not chunk:
                 break
@@ -601,7 +644,7 @@ def capture_logcat(boundary_context=None, expected_phase=None):
         process.kill()
         process.wait()
         return sanitize("\n".join(selected), "incomplete", boundary_context=boundary_context,
-                        expected_phase=expected_phase)
+                        expected_phase=expected_phase, marker_log_status="not_attempted")
     status = "complete" if code == 0 and not truncated else "truncated" if truncated else "incomplete"
     marker_log = ""
     marker_log_status = "command_succeeded"

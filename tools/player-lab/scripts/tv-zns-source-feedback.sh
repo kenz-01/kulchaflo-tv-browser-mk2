@@ -45,6 +45,7 @@ export TV_IFRAME_LOAD_WATCH_ATTACHED=unknown TV_IFRAME_LOAD_EVENT_AFTER_WATCH=un
 export TV_EMBEDDED_HELPER_ACTIVE=unknown TV_CURRENT_ZNS_SNAPSHOT='{}'
 export TV_TRANSPORT_BEFORE_SNAPSHOT='{}' TV_TRANSPORT_AFTER_SNAPSHOT='{}'
 export TV_TRANSPORT_WAKE_DISPATCH=unknown TV_TRANSPORT_BOUNDARY_CONTEXT_FILE="$REPORT_DIR/zns-transport-boundary-context.json"
+TV_TRANSPORT_MARKER_CONTEXT_STATUS=unavailable TV_TRANSPORT_MARKER_CONTEXT_REASON=not_prepared TV_TRANSPORT_MARKER_WRITE_STATUS=not_attempted
 export TV_NAVIGATION_ATTEMPTS_JSON='[]'
 for checkpoint in LAUNCH DPAD BACK FAILURE; do
   printf -v "TV_${checkpoint}_PROCESS" '%s' unknown
@@ -470,6 +471,16 @@ receipt["startup_timing_breakdown"]={"status":timing.get("status") if timing.get
     **{key:(timing.get(key) if isinstance(timing.get(key),int) and not isinstance(timing.get(key),bool) and 0 <= timing[key] <= 600000 else None) for key in allowed_timing},
     "measurement_notes":["Event intervals are emitted only when timestamps are present and associated.","Browser/media state progression does not establish visible picture or audible sound."]}
 receipt["transport_wake_dispatch"]="yes" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="yes" else "no" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="no" else "unknown"
+receipt["transport_wake_dispatch_command_status"]="success" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="yes" else "failure" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="no" else "not_attempted"
+receipt["transport_wake_marker_context_status"]=os.environ.get("TV_TRANSPORT_MARKER_CONTEXT_STATUS","unknown")
+receipt["transport_wake_marker_context_reason"]=os.environ.get("TV_TRANSPORT_MARKER_CONTEXT_REASON","unknown")
+receipt["transport_wake_marker_write_command_status"]=os.environ.get("TV_TRANSPORT_MARKER_WRITE_STATUS","not_attempted")
+try:
+    transport_after=json.loads(os.environ.get("TV_TRANSPORT_AFTER_SNAPSHOT","{}"))
+except (TypeError,ValueError):
+    transport_after={}
+transport_observation=transport_after.get("transport_observation",{}) if isinstance(transport_after,dict) else {}
+receipt["transport_wake_marker_log_capture_status"]=transport_observation.get("marker_log_capture_status","unknown")
 with open(path,"w",encoding="utf-8") as stream:
     json.dump(receipt,stream,indent=2)
     stream.write("\n")
@@ -502,6 +513,8 @@ timing=receipt.get("startup_timing_breakdown",{})
 print(f"- ZNS timing stages (ms): browser setup→view `{timing.get('browser_session_configured_to_view_attached_ms','unknown')}`, view→navigation request `{timing.get('browser_view_attached_to_navigation_request_ms','unknown')}`, navigation→page start `{timing.get('navigation_request_to_page_start_ms','unknown')}`, page→outer player `{timing.get('page_start_to_outer_player_ms','unknown')}`, outer→embedded player `{timing.get('outer_player_to_embedded_helper_ms','unknown')}`, embedded→canplay `{timing.get('embedded_helper_to_canplay_ms','unknown')}`, page→first media progression `{timing.get('page_start_to_first_media_time_progression_ms','unknown')}`")
 transport=receipt.get("transport_observation",{})
 print(f"- Passive transport state: paused `{(transport.get('passive_player_state') or {}).get('paused','unknown')}`, muted `{(transport.get('passive_player_state') or {}).get('muted','unknown')}`, reported volume `{(transport.get('passive_player_state') or {}).get('reported_volume','unknown')}`; after wake paused/muted/reported volume `{(transport.get('after_wake_player_state') or {}).get('paused','unknown')}/{(transport.get('after_wake_player_state') or {}).get('muted','unknown')}/{(transport.get('after_wake_player_state') or {}).get('reported_volume','unknown')}`; wake boundary `{transport.get('boundary_status','unknown')}`; audio output `{transport.get('audio_output','not_tested')}")
+print(f"- Wake command/marker context/write/log capture: `{receipt.get('transport_wake_dispatch_command_status','unknown')}` / `{receipt.get('transport_wake_marker_context_status','unknown')}` / `{receipt.get('transport_wake_marker_write_command_status','unknown')}` / `{receipt.get('transport_wake_marker_log_capture_status','unknown')}")
+print(f"- Marker-bound route reload / media-session reactivation / cycle: `{transport.get('top_level_route_reload_observed_same_tab','unknown')}` / `{transport.get('browser_media_session_reactivation_after_boundary','unknown')}` / `{transport.get('browser_media_session_cycle_after_boundary','unknown')}`; player-state baseline/after status `{transport.get('passive_player_state_status','unknown')}/{transport.get('after_wake_player_state_status','unknown')}")
 print(f"- Navigation limits: `{limits.get('max_navigation_attempts',2)}` attempts, `{limits.get('max_recovery_attempts',1)}` recovery, `{limits.get('max_navigation_window_seconds_per_attempt',45)}s` window per attempt, `{limits.get('max_polls_per_attempt',15)}` polls")
 frame=receipt.get("frame_lifecycle",{})
 print("- Frame/helper observations: " + ", ".join(
@@ -716,21 +729,25 @@ PY
     )
     IFS=$'\t' read -r marker_ready marker_nonce marker_phase device_fingerprint nav_fingerprint tab_fingerprint <<< "$marker_fields"
     if [[ "${marker_ready:-no}" == yes ]]; then
+      TV_TRANSPORT_MARKER_CONTEXT_STATUS=prepared
+      TV_TRANSPORT_MARKER_CONTEXT_REASON=prepared
       marker_message="boundary marker=$marker_nonce phase=$marker_phase device=$device_fingerprint nav=$nav_fingerprint tab=$tab_fingerprint"
-      if adb shell "log -t KfTvTestInput '$marker_message'; input keyevent KEYCODE_DPAD_RIGHT"; then
-        TV_TRANSPORT_WAKE_DISPATCH=yes
-      else
-        TV_TRANSPORT_WAKE_DISPATCH=no
-      fi
+      if adb shell "log -t KfTvTestInput '$marker_message'"; then TV_TRANSPORT_MARKER_WRITE_STATUS=written; else TV_TRANSPORT_MARKER_WRITE_STATUS=failed; fi
     else
-      printf '{"status":"unknown","reason":"route_binding_unavailable"}\n' > "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE"
-      if adb shell input keyevent KEYCODE_DPAD_RIGHT; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
+      TV_TRANSPORT_MARKER_CONTEXT_REASON=$(python3 - "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE" <<'PY'
+import json,re,sys
+try: value=json.load(open(sys.argv[1],encoding="utf-8"))
+except (OSError,ValueError): value={}
+reason=value.get("reason","context_unavailable")
+print(reason if re.fullmatch(r"[a-z_]{1,64}",str(reason)) else "context_unavailable")
+PY
+)
     fi
 else
-    printf '{"status":"unknown","reason":"device_identity_unavailable"}\n' > "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE"
-    if adb shell input keyevent KEYCODE_DPAD_RIGHT; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
+    TV_TRANSPORT_MARKER_CONTEXT_REASON=device_identity_unavailable
 fi
-  export TV_TRANSPORT_WAKE_DISPATCH
+if adb shell input keyevent KEYCODE_DPAD_RIGHT; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
+export TV_TRANSPORT_WAKE_DISPATCH TV_TRANSPORT_MARKER_CONTEXT_STATUS TV_TRANSPORT_MARKER_CONTEXT_REASON TV_TRANSPORT_MARKER_WRITE_STATUS
 sleep 1
 capture_screenshot transport-after
   sleep 5

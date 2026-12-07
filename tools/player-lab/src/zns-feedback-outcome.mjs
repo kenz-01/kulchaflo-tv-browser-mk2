@@ -155,6 +155,7 @@ function safeTransportObservation(value = {}, wakeDispatch = 'unknown') {
     'boundary_context_malformed', 'device_context_mismatch', 'marker_missing', 'marker_ambiguous',
     'marker_text_or_timestamp_malformed', 'marker_context_mismatch',
     'route_context_missing_before_marker', 'route_context_mismatch',
+    'route_start_timestamp_or_tab_missing',
     'marker_stale_for_current_navigation', 'device_identity_unavailable',
     'marker_log_command_unavailable', 'marker_log_command_timeout', 'marker_log_command_failed',
     'marker_log_output_truncated', 'exact_marker_matches_phase_device_navigation_and_tab',
@@ -162,6 +163,17 @@ function safeTransportObservation(value = {}, wakeDispatch = 'unknown') {
   const count = Number.isInteger(value.media_time_samples_after_boundary)
     && value.media_time_samples_after_boundary >= 0 && value.media_time_samples_after_boundary <= 10000
     ? value.media_time_samples_after_boundary : null;
+  const telemetryStatus = (input) => ['observed', 'missing', 'unknown'].includes(input) ? input : 'unknown';
+  const captureStatus = new Set(['not_requested', 'not_attempted', 'command_succeeded', 'command_unavailable',
+    'command_timeout', 'command_failed', 'output_truncated']);
+  const boundedEventCounts = value.browser_media_session_events_after_boundary
+    && typeof value.browser_media_session_events_after_boundary === 'object'
+    ? Object.fromEntries(['activated', 'deactivated'].map((name) => {
+      const item = value.browser_media_session_events_after_boundary[name];
+      return [name, Number.isInteger(item) && item >= 0 && item <= 10000 ? item : null];
+    }))
+    : {activated: null, deactivated: null};
+  const boundedRouteCount = (input) => Number.isInteger(input) && input >= 0 && input <= 10000 ? input : null;
   const changes = Array.isArray(value.audio_state_changes_after_boundary)
     ? value.audio_state_changes_after_boundary.slice(0, 8).flatMap((event) => {
       if (!event || typeof event !== 'object') return [];
@@ -183,19 +195,32 @@ function safeTransportObservation(value = {}, wakeDispatch = 'unknown') {
     boundary_kind: value.boundary_kind === 'pre_dispatch_timestamp_boundary' ? value.boundary_kind : 'unknown',
     boundary_status: ['verified', 'unknown', 'not_applicable'].includes(value.boundary_status) ? value.boundary_status : 'unknown',
     boundary_validation_reason: reason.has(value.boundary_validation_reason) ? value.boundary_validation_reason : 'unknown',
+    marker_log_capture_status: captureStatus.has(value.marker_log_capture_status) ? value.marker_log_capture_status : 'unknown',
     boundary_phase: ['standalone', 'cold_process', 'warm_navigation'].includes(value.boundary_phase) ? value.boundary_phase : 'unknown',
     device_navigation_tab_binding: status(value.device_navigation_tab_binding),
     exact_input_delivery_time_observed: value.exact_input_delivery_time_observed === false ? false : null,
     passive_player_state: safeTransportState(value.passive_player_state),
+    passive_player_state_status: telemetryStatus(value.passive_player_state_status),
     passive_player_state_observed: status(value.passive_player_state_observed),
     after_wake_player_state: safeTransportState(value.after_wake_player_state),
+    after_wake_player_state_status: telemetryStatus(value.after_wake_player_state_status),
     after_wake_player_state_observed: status(value.after_wake_player_state_observed),
     after_wake_player_state_tab_association: status(value.after_wake_player_state_tab_association),
+    top_level_route_reload_observed_same_tab: status(value.top_level_route_reload_observed_same_tab),
+    subsequent_same_tab_route_start_count: boundedRouteCount(value.subsequent_same_tab_route_start_count),
+    subsequent_other_tab_route_start_count: boundedRouteCount(value.subsequent_other_tab_route_start_count),
+    browser_media_session_events_after_boundary: boundedEventCounts,
+    browser_media_session_telemetry_status_after_boundary: telemetryStatus(value.browser_media_session_telemetry_status_after_boundary),
+    browser_media_session_reactivation_after_boundary: status(value.browser_media_session_reactivation_after_boundary),
+    browser_media_session_cycle_after_boundary: status(value.browser_media_session_cycle_after_boundary),
     media_time_samples_after_boundary: count,
     media_time_advanced_after_boundary: status(value.media_time_advanced_after_boundary),
     media_time_counter_reset_after_boundary: status(value.media_time_counter_reset_after_boundary),
+    media_time_sample_association_status_after_boundary: telemetryStatus(value.media_time_sample_association_status_after_boundary),
     single_helper_progression_event_after_boundary: status(value.single_helper_progression_event_after_boundary),
+    helper_progress_telemetry_status_after_boundary: telemetryStatus(value.helper_progress_telemetry_status_after_boundary),
     audio_state_changes_after_boundary: changes,
+    audio_state_change_telemetry_status_after_boundary: telemetryStatus(value.audio_state_change_telemetry_status_after_boundary),
     emulator_audio_output: 'disabled',
     audio_output: 'not_tested',
     interpretation: 'Reported mute and volume are player configuration; they do not establish audible sound.',

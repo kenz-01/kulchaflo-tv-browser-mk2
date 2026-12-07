@@ -13493,6 +13493,10 @@ return changed>0;
             if (!isZnsTvSiteUrl(currentUrl) ||
                 !(isZnsTvSiteUrl(pageUrl) || isZnsStreamcomediaEmbedUrl(pageUrl))
             ) return
+            // Add the owning browser tab to passive ZNS diagnostics so the
+            // bounded harness can correlate transport samples to a route.
+            // This is log context only; it does not change player behavior.
+            val diagnosticTabId = tabController.findTabBySession(session)?.id ?: "unknown"
             if (phase == "zns-audio-state") {
                 if (payload.optString("event") != "volumechange" ||
                     !payload.has("mutedBefore") || !payload.has("mutedAfter")
@@ -13508,7 +13512,7 @@ return changed>0;
                 val inputAgeMs = if (recentTrustedInput == "none") -1 else rawInputAgeMs.takeIf { it in 0..5000 } ?: -1
                 GvLogger.i(
                     "GvMedia",
-                    "zns audio state event=volumechange mutedBefore=${payload.optBoolean("mutedBefore")} " +
+                    "zns audio state event=volumechange tabId=$diagnosticTabId mutedBefore=${payload.optBoolean("mutedBefore")} " +
                         "mutedAfter=${payload.optBoolean("mutedAfter")} volumeBefore=$volumeBefore volumeAfter=$volumeAfter " +
                         "recentTrustedInput=$recentTrustedInput recentTrustedInputAgeMs=$inputAgeMs"
                 )
@@ -13547,7 +13551,7 @@ return changed>0;
                 } ?: "none"
                 GvLogger.i(
                     "GvMedia",
-                    "zns video discovery phase=$phase ageMs=$helperAgeMs videoCount=$videoCount " +
+                    "zns video discovery phase=$phase tabId=$diagnosticTabId ageMs=$helperAgeMs videoCount=$videoCount " +
                         "visibleVideoCount=$visibleVideoCount trigger=$trigger reason=$reason " +
                         "videoEverObserved=${payload.optBoolean("videoEverObserved", false)}"
                 )
@@ -13585,13 +13589,13 @@ return changed>0;
             if (mediaEvent != null) {
                 GvLogger.i(
                     "GvMedia",
-                    "zns media event=$mediaEvent ready=$readyState paused=$paused muted=$muted volume=$volume$mediaDetails"
+                    "zns media event=$mediaEvent tabId=$diagnosticTabId ready=$readyState paused=$paused muted=$muted volume=$volume$mediaDetails"
                 )
                 return
             }
             GvLogger.i(
                 "GvMedia",
-                "zns helper phase=$phase mode=browser-first ready=$readyState paused=$paused muted=$muted volume=$volume$mediaDetails$discoveryDetails"
+                "zns helper phase=$phase mode=browser-first tabId=$diagnosticTabId ready=$readyState paused=$paused muted=$muted volume=$volume$mediaDetails$discoveryDetails"
             )
             if (phase == "zns-embedded-playing") {
                 enterBrowserFullscreenPointerSleep(reason = "zns-embedded-playing")
