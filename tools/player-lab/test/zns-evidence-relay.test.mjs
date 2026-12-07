@@ -235,6 +235,39 @@ test('run provenance binds the workflow path, same-repository dispatch, and bran
   assert.notEqual(malformedWorkflow.status, 0);
 });
 
+test('trusted relay explicitly skips no-artifact runs and fails closed on inconsistent artifact state', () => {
+  const classify = (display_title, artifacts) => spawnSync('python3', [relayScript, '--classify-artifact-json'], {
+    input: JSON.stringify({display_title, artifacts}), encoding: 'utf8',
+  });
+  const summaryTitle = 'TV cloud emulator qualification [provider-comparison/compare-api36/summary-only]';
+  const summaryOnly = classify(summaryTitle, []);
+  assert.equal(summaryOnly.status, 0, summaryOnly.stderr);
+  assert.deepEqual(JSON.parse(summaryOnly.stdout), {action: 'skip', reason: 'summary_only_no_artifact'});
+
+  assert.notEqual(classify(summaryTitle, [{name: 'tv-cloud-emulator-zns', expired: false}]).status, 0);
+  assert.notEqual(classify(summaryTitle, [{name: 'unrelated', expired: false}]).status, 0);
+  assert.notEqual(classify('TV cloud emulator qualification [zns/android-tv/summary-only]', []).status, 0);
+  assert.notEqual(classify('untrusted run title', []).status, 0);
+
+  const qualification = classify('TV cloud emulator qualification [qualification/android-tv/standard-artifacts]', [
+    {name: 'tv-cloud-emulator-qualification', expired: false},
+  ]);
+  assert.equal(qualification.status, 0, qualification.stderr);
+  assert.deepEqual(JSON.parse(qualification.stdout), {action: 'skip', reason: 'non_source_qualification_profile'});
+
+  const standaloneZns = classify('TV cloud emulator qualification [zns/android-tv/standard-artifacts]', [
+    {id: 456, name: 'tv-cloud-emulator-zns', expired: false},
+  ]);
+  assert.equal(standaloneZns.status, 0, standaloneZns.stderr);
+  assert.deepEqual(JSON.parse(standaloneZns.stdout), {action: 'relay', artifact_id: 456, name: 'tv-cloud-emulator-zns'});
+
+  const znsArtifact = classify('TV cloud emulator qualification [provider-comparison/compare-api36/bounded-artifacts]', [
+    {id: 123, name: 'tv-cloud-emulator-zns', expired: false},
+  ]);
+  assert.equal(znsArtifact.status, 0, znsArtifact.stderr);
+  assert.deepEqual(JSON.parse(znsArtifact.stdout), {action: 'relay', artifact_id: 123, name: 'tv-cloud-emulator-zns'});
+});
+
 test('artifact parser accepts only the bounded receipt and expected PNG names', () => {
   const root = mkdtempSync(join(tmpdir(), 'kf-zns-relay-'));
   try {
@@ -291,4 +324,10 @@ test('privileged relay exists only on workflow_run and candidate workflow has no
   assert.match(relayCode, /MAX_RECEIPT_BYTES/);
   assert.match(relayCode, /Never echo API bodies, signed URLs/);
   assert.match(relayCode, /comment_marker\(run_id\)/);
+  assert.match(relayCode, /summary_only_no_artifact/);
+  assert.match(relayCode, /summary_only_artifacts_present/);
+  assert.match(relayCode, /run\.get\("display_title"\)/);
+  assert.match(emulatorWorkflow, /run-name: TV cloud emulator qualification/);
+  assert.match(emulatorWorkflow, /standard-artifacts/);
+  assert.match(relayCode, /standard-artifacts/);
 });

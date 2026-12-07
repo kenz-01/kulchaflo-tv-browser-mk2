@@ -40,6 +40,8 @@ def sanitize_observations(target, commit, apk_sha256, props, features, home, sdk
     license_accepted = "yes" if sdk_license_accepted is True and license_id != "unknown" else "no"
     commit = commit.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", str(commit or "")) else "unknown"
     apk_sha256 = apk_sha256.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", str(apk_sha256 or "")) else "unknown"
+    expected_apk_sha256 = os.environ.get("TV_EXPECTED_APK_SHA256", "").lower()
+    expected_hash_status = "yes" if re.fullmatch(r"[0-9a-f]{64}", expected_apk_sha256) and apk_sha256 == expected_apk_sha256 else "no" if expected_apk_sha256 else "not_checked"
     checks = {
         "selected_image_target": "yes" if target in TARGETS else "no",
         "sdk_package_installed": package_present,
@@ -51,6 +53,8 @@ def sanitize_observations(target, commit, apk_sha256, props, features, home, sdk
         "apk_hash_available": "yes" if apk_sha256 != "unknown" else "no",
         "commit_available": "yes" if commit != "unknown" else "no",
     }
+    if expected_hash_status != "not_checked":
+        checks["matches_workflow_build_apk"] = expected_hash_status
     return {
         "schema_version": 1,
         "selected_system_image": image_package,
@@ -71,6 +75,8 @@ def sanitize_observations(target, commit, apk_sha256, props, features, home, sdk
         "workflow_run_id": safe_text(os.environ.get("GITHUB_RUN_ID")),
         "workflow_run_attempt": safe_text(os.environ.get("GITHUB_RUN_ATTEMPT")),
         "universal_apk_sha256": apk_sha256,
+        "workflow_build_apk_sha256": expected_apk_sha256 if re.fullmatch(r"[0-9a-f]{64}", expected_apk_sha256) else "unknown",
+        "workflow_build_apk_match": expected_hash_status,
         "checks": checks,
         "qualification_status": "PASS" if all(value == "yes" for value in checks.values()) else "FAIL",
         "playback_acceptance": "not_tested",

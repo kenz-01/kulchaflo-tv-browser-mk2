@@ -71,6 +71,19 @@ test('classifies a complete run with no ZNS observation separately from a player
   assert.equal(noProgress.device_acceptance, 'not_tested');
 });
 
+test('incomplete ZNS logs preserve unknown progression instead of converting it to no', () => {
+  const receipt = classifyZnsFeedback(completeEvidence({
+    log_capture: 'truncated',
+    observation_phases: ['zns-outer-player-first', 'zns-embedded-observed'],
+    player_state: {ready: '4', paused: 'false', muted: 'true', volume: '0.35'},
+    video_time_advanced_observed: 'unknown',
+  }));
+  assert.equal(receipt.classification, 'INCONCLUSIVE');
+  assert.equal(receipt.virtual_harness_status, 'FAIL');
+  assert.equal(receipt.video_time_advanced_observed, 'unknown');
+  assert.equal(receipt.playback_progression, 'unknown');
+});
+
 test('the comparison profile reports exactly one navigation and no recovery retry', () => {
   const receipt = classifyZnsFeedback(completeEvidence({
     single_navigation_attempt: true,

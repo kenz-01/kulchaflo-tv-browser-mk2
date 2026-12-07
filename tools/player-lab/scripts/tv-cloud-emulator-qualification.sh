@@ -31,6 +31,15 @@ VIRTUAL_HARNESS_STATUS=FAIL
 
 capture_screenshot() {
   local phase="$1" remote="$2" path="$REPORT_DIR/$1.png" size status=missing
+  if [[ "${TV_CAPTURE_SCREENSHOTS:-yes}" == no ]]; then
+    status=not_requested
+    case "$phase" in
+      initial) SCREENSHOT_INITIAL=$status ;;
+      after-dpad) SCREENSHOT_DPAD=$status ;;
+      after-back) SCREENSHOT_BACK=$status ;;
+    esac
+    return 0
+  fi
   if timeout 8 adb shell screencap -p "$remote" >/dev/null 2>&1 \
     && timeout 8 adb pull "$remote" "$path" >/dev/null 2>&1 \
     && [[ -s "$path" ]]; then

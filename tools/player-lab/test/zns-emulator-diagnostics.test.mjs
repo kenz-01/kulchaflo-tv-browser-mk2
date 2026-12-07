@@ -413,6 +413,7 @@ test('log snapshot retains only bounded allowlisted phases and player scalars', 
   assert.equal(incompleteReport.capture_status, 'truncated');
   assert.equal(incompleteReport.embed_observed, 'unknown');
   assert.equal(incompleteReport.media_diagnostics.observed, 'unknown');
+  assert.equal(incompleteReport.video_time_advanced_observed, 'unknown');
 
   const oversized = spawnSync('python3', [logTool, '--parse'], {
     input: `token=hidden\n${'x'.repeat(70 * 1024)}`,

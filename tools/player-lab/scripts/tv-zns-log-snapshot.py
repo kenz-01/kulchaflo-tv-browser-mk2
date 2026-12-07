@@ -229,7 +229,7 @@ def sanitize(text, capture_status="complete"):
         "video_discovery_events": video_discovery_events,
         "player_state": player_state,
         "media_diagnostics": media_diagnostics,
-        "video_time_advanced_observed": "yes" if "zns-video-time-advanced" in phases else "no",
+        "video_time_advanced_observed": "yes" if capture_complete and "zns-video-time-advanced" in phases else "no" if capture_complete else "unknown",
         "launch_observations": launch_observations,
     }
 

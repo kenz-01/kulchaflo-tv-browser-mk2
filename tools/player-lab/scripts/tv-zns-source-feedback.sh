@@ -17,6 +17,10 @@ POLL_INTERVAL_SECONDS=2
 MIN_POST_EMBED_POLLS=5
 MAX_NAVIGATION_SECONDS_PER_ATTEMPT=45
 MAX_LOG_SNAPSHOT_SECONDS=6
+COMPARISON_PHASE="${TV_COMPARISON_PHASE:-standalone}"
+TV_PROCESS_BEFORE=unknown TV_PROCESS_AFTER=unknown TV_PROCESS_ID_STABLE=unknown TV_PROCESS_PID_BEFORE=
+TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS=unknown TV_NAV_REQUEST_STARTED_SECONDS=0
+export TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
 if [[ "${TV_MAX_SCREENSHOT_BYTES:-}" =~ ^[0-9]+$ ]]; then MAX_SCREENSHOT_BYTES=$TV_MAX_SCREENSHOT_BYTES; fi
 
 mkdir -p "$REPORT_DIR"
@@ -68,6 +72,18 @@ capture_screenshot() {
     attempt-2-after) remote=/sdcard/kf-zns-attempt-2-after.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-2-after.png"; attempt_status_name=TV_ATTEMPT2_AFTER_SCREENSHOT ;;
     *) return 0 ;;
   esac
+  if [[ "${TV_CAPTURE_SCREENSHOTS:-yes}" == no ]]; then
+    status=not_requested
+    if [[ -n "$attempt_status_name" ]]; then
+      printf -v "$attempt_status_name" '%s' "$status"
+      export "$attempt_status_name"
+    else
+      label=${label^^}
+      printf -v "TV_SCREENSHOT_${label}" '%s' "$status"
+      export "TV_SCREENSHOT_${label}"
+    fi
+    return 0
+  fi
   if timeout 8 adb shell screencap -p "$remote" >/dev/null 2>&1 \
     && timeout 8 adb pull "$remote" "$local_path" >/dev/null 2>&1 \
     && [[ -s "$local_path" ]]; then
@@ -242,6 +258,7 @@ wait_for_navigation_phase() {
     capture_player_observations
     ((polls += 1))
     if [[ "$TV_TIME_ADVANCED" == yes ]]; then
+      TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS=$((SECONDS - TV_NAV_REQUEST_STARTED_SECONDS))
       stop_observation=embedded_video_time_advanced
       break
     fi
@@ -346,6 +363,31 @@ finish() {
     original_status=1
     printf '{"schema_version":1,"receipt_finalized":false,"classification":"INCONCLUSIVE","reason":"Receipt classifier failed.","live_stream_verified":false,"moving_picture_verified":false,"audio_output_verified":false,"physical_bravia_verified":false}\n' > "$RECEIPT"
   fi
+  python3 - "$RECEIPT" <<'PY'
+import json,os,sys
+path=sys.argv[1]
+try:
+    with open(path,encoding="utf-8") as stream: receipt=json.load(stream)
+except (OSError,ValueError):
+    receipt={}
+phase=os.environ.get("TV_COMPARISON_PHASE","standalone")
+phase=phase if phase in {"standalone","cold_process","warm_navigation"} else "unknown"
+receipt["process_and_data_baseline"]={
+    "phase":phase,
+    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" else "not_applicable",
+    "process_running_before_navigation":"yes" if phase=="warm_navigation" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "no" if phase=="warm_navigation" else "not_applicable",
+    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "unknown",
+    "same_process_after_navigation":os.environ.get("TV_PROCESS_ID_STABLE","unknown") if phase=="warm_navigation" else "not_applicable",
+    "app_data_clear_command_dispatched":False,
+    "browser_storage_policy":"retained_not_cleared",
+}
+elapsed=os.environ.get("TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS","unknown")
+receipt["measurement_time_to_first_progress_observed_seconds"]=int(elapsed) if elapsed.isdigit() else None
+receipt["measurement_time_to_first_progress_status"]="observed" if elapsed.isdigit() else "unknown"
+with open(path,"w",encoding="utf-8") as stream:
+    json.dump(receipt,stream,indent=2)
+    stream.write("\n")
+PY
   classification=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("classification", "INCONCLUSIVE"))' "$RECEIPT" 2>/dev/null)
   {
     printf '%s\n' '## ZNS diagnostic harness report' ''
@@ -365,6 +407,9 @@ print(f"- Diagnostic success: `{yes_no(receipt.get('diagnostic_success'))}`; cau
 print(f"- Playback progression: `{receipt.get('playback_progression','unknown')}` (actual bounded media-time advancement)")
 print(f"- Physical TV acceptance: `{receipt.get('device_acceptance','not_tested')}`")
 limits=receipt.get("harness_limits",{})
+baseline=receipt.get("process_and_data_baseline",{})
+print(f"- Process/data: phase `{baseline.get('phase','unknown')}`, cold process stopped `{baseline.get('process_stopped_before_navigation','unknown')}`, warm process retained `{baseline.get('same_process_after_navigation','unknown')}`, app/browser data clear `{baseline.get('app_data_clear_command_dispatched','unknown')}`")
+print(f"- Time to first observed media-time progression: `{receipt.get('measurement_time_to_first_progress_status','unknown')}` after `{receipt.get('measurement_time_to_first_progress_observed_seconds','unknown')}` seconds from navigation request")
 print(f"- Navigation limits: `{limits.get('max_navigation_attempts',2)}` attempts, `{limits.get('max_recovery_attempts',1)}` recovery, `{limits.get('max_navigation_window_seconds_per_attempt',45)}s` window per attempt, `{limits.get('max_polls_per_attempt',15)}` polls")
 frame=receipt.get("frame_lifecycle",{})
 print("- Frame/helper observations: " + ", ".join(
@@ -405,11 +450,36 @@ grep -Fq "android.software.leanback" <<<"$FEATURES" || {
 export TV_EMULATOR_BOOT=yes
 
 STAGE=apk_install
+case "$COMPARISON_PHASE" in
+  cold_process)
+    adb install -r "$APK" >/dev/null
+    adb shell am force-stop "$PACKAGE"
+    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
+    if [[ -n "$process_before" ]]; then
+      TV_PROCESS_BEFORE=running
+      echo "Cold-process baseline failed: process remained after force-stop" >&2
+      exit 1
+    fi
+    TV_PROCESS_BEFORE=stopped
+    ;;
+  warm_navigation)
+    process_before=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
+    if [[ -z "$process_before" ]]; then
+      TV_PROCESS_BEFORE=stopped
+      echo "Warm-navigation baseline unavailable: app process was not running" >&2
+      exit 1
+    fi
+    TV_PROCESS_BEFORE=running
+    TV_PROCESS_PID_BEFORE=$(awk '{print $1}' <<< "$process_before")
+    ;;
+  standalone) adb install -r "$APK" >/dev/null ;;
+  *) echo "Unknown comparison phase" >&2; exit 2 ;;
+esac
 adb logcat -c
-adb install -r "$APK" >/dev/null
 export TV_APK_INSTALL=yes
 
 STAGE=launch
+TV_NAV_REQUEST_STARTED_SECONDS=$SECONDS
 if launch_output=$(adb shell am start -W -n "$ACTIVITY" -e url "$SOURCE_URL" 2>&1); then
   if grep -Eq '^Status:[[:space:]]*ok[[:space:]]*$' <<< "$launch_output"; then
     export TV_LAUNCH_STATUS=confirmed TV_APP_LAUNCH=yes
@@ -421,6 +491,21 @@ else
 fi
 unset launch_output
 [[ "$TV_LAUNCH_STATUS" == confirmed ]] || { echo "Activity launch outcome was not confirmed by am start -W" >&2; exit 1; }
+process_after=$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)
+if [[ -n "$process_after" ]]; then
+  TV_PROCESS_AFTER=running
+  if [[ "$COMPARISON_PHASE" == warm_navigation ]]; then
+    process_pid_after=$(awk '{print $1}' <<< "$process_after")
+    [[ "$process_pid_after" == "$TV_PROCESS_PID_BEFORE" ]] && TV_PROCESS_ID_STABLE=yes || TV_PROCESS_ID_STABLE=no
+  fi
+else
+  TV_PROCESS_AFTER=unknown
+fi
+if [[ "$COMPARISON_PHASE" != standalone && "$TV_PROCESS_AFTER" != running ]]; then
+  echo "App process was not observed after provider navigation" >&2
+  exit 1
+fi
+export TV_COMPARISON_PHASE="$COMPARISON_PHASE" TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
 
 STAGE=required_app_state
 # Keep the initial launch frame, then checkpoint each bounded navigation attempt.

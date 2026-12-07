@@ -435,7 +435,9 @@ export function classifyZnsFeedback(evidence = {}) {
     observation_phases: phases,
     player_state: playerState,
     media_diagnostics: mediaDiagnostics,
-    video_time_advanced_observed: evidence.video_time_advanced_observed === 'yes' ? 'yes' : 'no',
+    video_time_advanced_observed: isStatus(evidence.video_time_advanced_observed)
+      ? evidence.video_time_advanced_observed
+      : 'unknown',
     diagnostic_success: mediaCause !== 'not_established',
     diagnostic_cause: mediaCause,
     playback_progression: playbackProgression,

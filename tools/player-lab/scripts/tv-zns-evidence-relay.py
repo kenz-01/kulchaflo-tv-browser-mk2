@@ -65,6 +65,9 @@ FAILURE_STAGES = {
 INFRA_STAGES = {
     "preflight", "workflow_setup", "kvm_preflight", "apk_assembly", "emulator_boot", "apk_install", "interaction_capture",
 }
+RUN_TITLE_RE = re.compile(
+    r"^TV cloud emulator qualification \[(qualification|zns|provider-comparison)/(android-tv|google-tv|compare-api36)/(summary-only|bounded-artifacts|standard-artifacts)\]$"
+)
 LAUNCH_OBSERVATIONS = (
     "browser_session_configured", "browser_view_attached", "zns_navigation_requested",
     "zns_navigation_started", "zns_navigation_completed", "zns_navigation_failed",
@@ -473,6 +476,35 @@ def validate_run_provenance(run, repo, workflow_id, workflow, branch):
         raise RelayError("run_attempt_invalid")
 
 
+def relay_artifact_disposition(display_title, artifacts):
+    """Use only the finite workflow run name to distinguish intentional no-artifact runs."""
+    match = RUN_TITLE_RE.fullmatch(display_title) if isinstance(display_title, str) else None
+    if not match or not isinstance(artifacts, list) or len(artifacts) >= 100:
+        raise RelayError("relay_profile_invalid")
+    profile, target, evidence_mode = match.groups()
+    named_zns = [item for item in artifacts if isinstance(item, dict) and item.get("name") == ARTIFACT_NAME]
+    if profile == "qualification":
+        if evidence_mode != "standard-artifacts":
+            raise RelayError("relay_profile_invalid")
+        if named_zns:
+            raise RelayError("unexpected_zns_artifact_for_qualification")
+        return {"action": "skip", "reason": "non_source_qualification_profile"}
+    if profile == "zns" and evidence_mode != "standard-artifacts":
+        raise RelayError("relay_profile_invalid")
+    if profile == "provider-comparison" and evidence_mode == "summary-only":
+        if artifacts:
+            raise RelayError("summary_only_artifacts_present")
+        return {"action": "skip", "reason": "summary_only_no_artifact"}
+    if profile == "provider-comparison" and evidence_mode not in {"summary-only", "bounded-artifacts"}:
+        raise RelayError("relay_profile_invalid")
+    if profile not in {"zns", "provider-comparison"} or target not in {"android-tv", "google-tv", "compare-api36"}:
+        raise RelayError("relay_profile_invalid")
+    matches = [item for item in named_zns if item.get("expired") is False]
+    if len(matches) != 1:
+        raise RelayError("zns_artifact_missing_or_ambiguous")
+    return {"action": "relay", "artifact": matches[0]}
+
+
 def matching_pr(repo, head_sha):
     items = api_json(f"/repos/{repo}/commits/{head_sha}/pulls?per_page=100")
     if not isinstance(items, list) or len(items) >= 100:
@@ -543,20 +575,19 @@ def run_relay():
     actual_workflow_id = run.get("workflow_id")
     if actual_workflow_id != workflow_id or run.get("head_sha") != head_sha or run.get("head_branch") != branch or run.get("run_attempt") != attempt:
         raise RelayError("event_run_mismatch")
+    display_title = run.get("display_title")
     workflow = api_json(f"/repos/{repo}/actions/workflows/{workflow_id}")
     validate_run_provenance(run, repo, workflow_id, workflow, branch)
     if not re.fullmatch(r"[a-fA-F0-9]{40}", head_sha):
         raise RelayError("run_head_invalid")
-    pull = matching_pr(repo, head_sha)
-
     artifact_response = api_json(f"/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
     artifacts = artifact_response.get("artifacts") if isinstance(artifact_response, dict) else None
-    if not isinstance(artifacts, list) or len(artifacts) >= 100:
-        raise RelayError("artifact_lookup_invalid")
-    matches = [item for item in artifacts if item.get("name") == ARTIFACT_NAME and item.get("expired") is False]
-    if len(matches) != 1:
-        raise RelayError("zns_artifact_missing_or_ambiguous")
-    artifact = matches[0]
+    disposition = relay_artifact_disposition(display_title, artifacts)
+    if disposition["action"] == "skip":
+        print(f"zns_evidence_relay_skipped reason={disposition['reason']} run={run_id}")
+        return 0
+    pull = matching_pr(repo, head_sha)
+    artifact = disposition["artifact"]
     size = artifact.get("size_in_bytes")
     artifact_id = artifact.get("id")
     if not isinstance(size, int) or size <= 0 or size > MAX_ARCHIVE_BYTES or not isinstance(artifact_id, int):
@@ -610,6 +641,22 @@ def main():
             return 0
         except (RelayError, ValueError, UnicodeError, json.JSONDecodeError, AttributeError) as error:
             code = error.code if isinstance(error, RelayError) else "run_fixture_invalid"
+            print(code, file=sys.stderr)
+            return 2
+    if sys.argv[1:] == ["--classify-artifact-json"]:
+        try:
+            raw = sys.stdin.buffer.read(MAX_API_BYTES + 1)
+            if len(raw) > MAX_API_BYTES:
+                raise RelayError("fixture_too_large")
+            fixture = load_json(raw)
+            result = relay_artifact_disposition(fixture.get("display_title"), fixture.get("artifacts"))
+            if result["action"] == "relay":
+                artifact = result["artifact"]
+                result = {"action": "relay", "artifact_id": artifact.get("id"), "name": artifact.get("name")}
+            print(json.dumps(result, sort_keys=True))
+            return 0
+        except (RelayError, ValueError, UnicodeError, json.JSONDecodeError, AttributeError) as error:
+            code = error.code if isinstance(error, RelayError) else "artifact_fixture_invalid"
             print(code, file=sys.stderr)
             return 2
     if len(sys.argv) == 3 and sys.argv[1] == "--sanitize-archive":

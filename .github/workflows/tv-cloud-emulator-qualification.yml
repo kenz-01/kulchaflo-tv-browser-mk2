@@ -1,4 +1,5 @@
 name: TV cloud emulator qualification
+run-name: TV cloud emulator qualification [${{ inputs.test_profile }}/${{ inputs.system_image }}/${{ inputs.test_profile == 'provider-comparison' && inputs.evidence_mode || 'standard-artifacts' }}]
 
 on:
   workflow_dispatch:
@@ -21,6 +22,14 @@ on:
           - android-tv
           - google-tv
           - compare-api36
+      evidence_mode:
+        description: For provider comparison, use sanitized job summaries with no artifacts or retain bounded screenshots for one day
+        required: true
+        type: choice
+        default: summary-only
+        options:
+          - summary-only
+          - bounded-artifacts
 
 permissions:
   contents: read
@@ -158,6 +167,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app-gv:assembleUniversalDebug --console=plain
+          digest=$(sha256sum app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk | awk '{print $1}')
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          echo "universal_apk_sha256=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Boot Android TV and run the selected on-demand test
         id: emulator_android_tv
@@ -166,6 +178,8 @@ jobs:
         env:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_TARGET: android-tv
+          TV_EVIDENCE_MODE: ${{ inputs.evidence_mode }}
+          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.universal_apk_sha256 }}
           TV_REPORT_DIR: ${{ runner.temp }}/tv-emulator-qualification
         with:
           api-level: 36
@@ -186,6 +200,8 @@ jobs:
         env:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_TARGET: google-tv
+          TV_EVIDENCE_MODE: ${{ inputs.evidence_mode }}
+          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.universal_apk_sha256 }}
           TV_REPORT_DIR: ${{ inputs.system_image == 'compare-api36' && format('{0}/tv-emulator-qualification/google-tv', runner.temp) || format('{0}/tv-emulator-qualification', runner.temp) }}
         with:
           api-level: 36
@@ -204,6 +220,8 @@ jobs:
         env:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_IMAGE: ${{ inputs.system_image }}
+          TV_EVIDENCE_MODE: ${{ inputs.evidence_mode }}
+          TV_BUILD_APK_SHA256: ${{ steps.apk_assembly.outputs.universal_apk_sha256 }}
           TV_COMMIT: ${{ github.sha }}
           TV_RUN_ID: ${{ github.run_id }}
           TV_RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -216,7 +234,7 @@ jobs:
         run: |
           if [[ "$TV_TEST_PROFILE" == provider-comparison ]]; then
             python3 - <<'PY'
-          import json, os
+          import json, os, runpy
           root=os.path.join(os.environ["RUNNER_TEMP"],"tv-emulator-qualification")
           image=os.environ.get("TV_SYSTEM_IMAGE","android-tv")
           selected=["android-tv","google-tv"] if image=="compare-api36" else [image]
@@ -231,6 +249,21 @@ jobs:
           apk=os.environ.get("TV_APK_ASSEMBLY_OUTCOME")
           android=os.environ.get("TV_ANDROID_EMULATOR_OUTCOME")
           google=os.environ.get("TV_GOOGLE_EMULATOR_OUTCOME")
+          commit=os.environ.get("TV_COMMIT","unknown")
+          if len(commit)!=40: commit="unknown"
+          expected_hash=os.environ.get("TV_BUILD_APK_SHA256","unknown")
+          apk_identity={"status":"unknown","sha256":"unknown"}
+          source_identity="unknown"
+          if image=="compare-api36":
+              compare=runpy.run_path("tools/player-lab/scripts/tv-provider-comparison-pair.py")["apk_identity"]
+              apk_identity=compare(env_receipts.get("android-tv",{}),env_receipts.get("google-tv",{}))
+              receipts=[env_receipts.get("android-tv",{}),env_receipts.get("google-tv",{})]
+              sources=[receipt.get("system_image",{}).get("source_commit") for receipt in receipts]
+              source_identity="yes" if all(source==commit for source in sources) else "no" if all(source not in (None,"unknown") for source in sources) else "unknown"
+          elif selected and env_receipts.get(selected[0],{}).get("workflow_build_apk_match")=="yes":
+              apk_identity={"status":"yes","sha256":env_receipts[selected[0]].get("apk_sha256","unknown")}
+              source=env_receipts[selected[0]].get("system_image",{}).get("source_commit")
+              source_identity="yes" if source==commit else "no" if source not in (None,"unknown") else "unknown"
           failure_stage="complete"
           failure_observation="none"
           if kvm=="failure": failure_stage,failure_observation="kvm_preflight","kvm_preflight_failed"
@@ -238,12 +271,22 @@ jobs:
           elif not all(receipt.get("receipt_finalized") is True for receipt in env_receipts.values()):
               failure_stage="emulator_step" if any(status=="failure" for status in (android,google)) else "workflow_setup"
               failure_observation="one_or_more_selected_system_image_receipts_missing"
+          elif not all(receipt.get("workflow_build_apk_match")=="yes" for receipt in env_receipts.values()):
+              failure_stage,failure_observation="apk_identity","image_apk_did_not_match_universal_build_output"
+          elif apk_identity.get("status") not in ("yes","not_applicable"):
+              failure_stage,failure_observation="apk_identity","cross_image_apk_hash_missing_or_mismatched"
+          elif source_identity!="yes":
+              failure_stage,failure_observation="source_identity","selected_images_did_not_report_the_same_source_commit"
           failures=[target for target,receipt in env_receipts.items() if receipt.get("harness_status")!="PASS"]
           summary={
               "schema_version":1,
               "receipt_finalized":True,
-              "commit":os.environ.get("TV_COMMIT","unknown"),
+              "commit":commit,
               "selected_profile":"provider-comparison",
+              "evidence_mode":os.environ.get("TV_EVIDENCE_MODE","unknown"),
+              "workflow_build_universal_apk_sha256":expected_hash if len(expected_hash)==64 else "unknown",
+              "cross_image_universal_apk_identity":apk_identity,
+              "cross_image_source_commit_identity":source_identity,
               "workflow_run_id":os.environ.get("TV_RUN_ID","unknown"),
               "workflow_run_attempt":os.environ.get("TV_RUN_ATTEMPT","unknown"),
               "selected_system_images":selected,
@@ -267,7 +310,24 @@ jobs:
               with open(text,"a",encoding="utf-8") as stream:
                   stream.write("## Cross-image provider comparison\n\n")
                   stream.write(f"- Selected images: `{', '.join(selected)}`; planned boot count: `{len(selected)}`\n")
+                  stream.write(f"- Source commit `{commit}`; universal APK SHA-256 `{apk_identity.get('sha256','unknown')}`; identical across selected images `{apk_identity.get('status','unknown')}`; source identity `{source_identity}`\n")
                   stream.write(f"- Harness: `{summary['harness_status']}`; failure stage: `{failure_stage}`\n")
+                  stream.write(f"- Evidence mode: `{summary['evidence_mode']}`. Summary-only uploads no artifacts; bounded screenshots use one-day retention.\n")
+                  for target in selected:
+                      item=env_receipts.get(target,{})
+                      system=item.get("system_image",{})
+                      sources=item.get("sources",{})
+                      stream.write(f"### {target}\n\n")
+                      stream.write(f"- Image `{system.get('sdk_package_id','unknown')}` rev `{system.get('sdk_package_version','unknown')}`, API `{system.get('api','unknown')}`, ABI `{system.get('abi','unknown')}`, Leanback `{system.get('leanback_feature','unknown')}`, launcher `{system.get('home_launcher_component','unknown')}`\n")
+                      for provider in ("zns","telesistema"):
+                          for phase in ("cold_process","warm_navigation"):
+                              observation=sources.get(provider,{}).get(phase,{})
+                              if provider=="zns":
+                                  stream.write(f"- ZNS {phase}: comparable `{observation.get('measurement_comparable','unknown')}`, log capture `{observation.get('log_capture','unknown')}`, progression `{observation.get('playback_progression','unknown')}`, time to first observed progression `{observation.get('time_to_first_progress_status','unknown')}/{observation.get('time_to_first_progress_observed_seconds','unknown')}s`\n")
+                              else:
+                                  before=observation.get("passive_before_test_dpad",{})
+                                  after=observation.get("after_test_dpad",{})
+                                  stream.write(f"- Telesistema {phase}: comparable `{observation.get('measurement_comparable','unknown')}`, capture before/after `{before.get('capture_status','unknown')}/{after.get('capture_status','unknown')}`, progression before/after D-pad `{before.get('browser_media_position_advanced','unknown')}/{after.get('position_advanced_after_input','unknown')}`, counter reset before/after `{before.get('position_counter_reset','unknown')}/{after.get('position_counter_reset_after_input','unknown')}`\n")
                   stream.write("- Playback and physical TV acceptance: `not tested`; Firebase: `blocked pending authorized zero-cost project/catalogue access`.\n")
           PY
             exit 0
@@ -401,7 +461,7 @@ jobs:
           PY
 
       - name: Upload bounded qualification evidence
-        if: always()
+        if: ${{ always() && (inputs.test_profile != 'provider-comparison' || inputs.evidence_mode == 'bounded-artifacts') }}
         uses: actions/upload-artifact@v4
         with:
           name: tv-cloud-emulator-${{ inputs.test_profile }}
@@ -413,21 +473,21 @@ jobs:
           retention-days: ${{ inputs.test_profile == 'provider-comparison' && 1 || 7 }}
 
       - name: Upload baseline ZNS receipt for the existing trusted relay
-        if: ${{ always() && inputs.test_profile == 'provider-comparison' }}
+        if: ${{ always() && inputs.test_profile == 'provider-comparison' && inputs.evidence_mode == 'bounded-artifacts' }}
         uses: actions/upload-artifact@v4
         with:
           name: tv-cloud-emulator-zns
           path: |
-            ${{ runner.temp }}/tv-emulator-qualification/zns/zns-diagnostic-receipt.json
-            ${{ runner.temp }}/tv-emulator-qualification/zns/zns-after-launch.png
-            ${{ runner.temp }}/tv-emulator-qualification/zns/zns-after-dpad.png
-            ${{ runner.temp }}/tv-emulator-qualification/zns/zns-after-back.png
-            ${{ runner.temp }}/tv-emulator-qualification/zns/zns-after-failure.png
+            ${{ runner.temp }}/tv-emulator-qualification/zns/cold_process/zns-diagnostic-receipt.json
+            ${{ runner.temp }}/tv-emulator-qualification/zns/cold_process/zns-after-launch.png
+            ${{ runner.temp }}/tv-emulator-qualification/zns/cold_process/zns-after-dpad.png
+            ${{ runner.temp }}/tv-emulator-qualification/zns/cold_process/zns-after-back.png
+            ${{ runner.temp }}/tv-emulator-qualification/zns/cold_process/zns-after-failure.png
           if-no-files-found: ignore
           retention-days: 1
 
       - name: Upload bounded navigation-attempt screenshots
-        if: always()
+        if: ${{ always() && (inputs.test_profile != 'provider-comparison' || inputs.evidence_mode == 'bounded-artifacts') }}
         uses: actions/upload-artifact@v4
         with:
           name: tv-cloud-emulator-${{ inputs.test_profile }}-navigation-attempts
