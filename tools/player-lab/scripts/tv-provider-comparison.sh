@@ -5,7 +5,7 @@ REPORT_DIR="${TV_REPORT_DIR:-${RUNNER_TEMP:-/tmp}/tv-emulator-qualification}"
 TARGET="${TV_SYSTEM_TARGET:-android-tv}"
 EVIDENCE_MODE="${TV_EVIDENCE_MODE:-summary-only}"
 EXPECTED_APK_SHA256="${TV_EXPECTED_APK_SHA256:-}"
-APK="app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk"
+APK="${TV_UNIVERSAL_APK_PATH:-app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk}"
 MAX_SCREENSHOT_BYTES=$((512 * 1024))
 if [[ "$EVIDENCE_MODE" == summary-only ]]; then
   export TV_MAX_SCREENSHOT_BYTES="$MAX_SCREENSHOT_BYTES"
@@ -137,7 +137,7 @@ summary=os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
     with open(summary,"a",encoding="utf-8") as stream:
         stream.write("## TV provider comparison summary\n\n")
-        stream.write(f"- Image: `{environment.get('selected_system_image','unknown')}`; API `{environment.get('api','unknown')}`; ABI `{environment.get('abi','unknown')}`; Leanback `{environment.get('leanback_feature','unknown')}`\n")
+        stream.write(f"- Image: `{environment.get('selected_system_image','unknown')}`; identity `{environment.get('image_identity_status','unknown')}` / runtime `{environment.get('runtime_image_identity_status','unknown')}`; AVD config `{environment.get('avd_image_status','unknown')}/{environment.get('avd_image_reason','unknown')}`; API `{environment.get('api','unknown')}`; ABI `{environment.get('abi','unknown')}`; boot completed `{environment.get('runtime_boot_completed','unknown')}`; Leanback `{environment.get('leanback_feature','unknown')}`\n")
         stream.write(f"- Launcher: `{environment.get('home_launcher_component','unknown')}`; SDK image `{environment.get('sdk_package_id','unknown')}` revision `{environment.get('sdk_package_version','unknown')}`\n")
         stream.write(f"- Exact commit/APK SHA-256: `{commit}` / `{report['apk_sha256']}`; matches workflow build `{report['workflow_build_apk_match']}`\n")
         stream.write(f"- Cold app process: stopped before provider navigation; app/browser data cleared: `no`; storage contents: `not inspected`; warm phase requires same process\n")

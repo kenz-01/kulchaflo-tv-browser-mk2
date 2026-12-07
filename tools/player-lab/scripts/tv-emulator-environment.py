@@ -30,10 +30,21 @@ NO_ACTIVITY_RE = re.compile(
     re.IGNORECASE,
 )
 PACKAGE_PATH_RE = re.compile(r"(?m)^package:/[^\s]+\s*$")
-AVD_IMAGE_RE = re.compile(r"(?:^|/)system-images/android-36/(android-tv|google-tv)/x86_64/?$")
 SAFE_VALUE_RE = re.compile(r"[A-Za-z0-9._/-]{1,120}")
 FINGERPRINT_RE = re.compile(r"[A-Za-z0-9._:+/-]{1,180}")
 DEVICE_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
+AVD_FAILURE_REASONS = {
+    "parsed", "parsed_consistent_duplicates", "avd_home_unset", "avd_home_unreadable",
+    "config_not_found", "multiple_avd_configs", "selected_config_not_found",
+    "config_too_large", "config_read_failed", "image_sysdir_missing",
+    "image_sysdir_malformed", "unknown_system_image_path", "multiple_config_values",
+    "conflicting_config_targets", "invalid_fixture_status", "invalid_fixture_target",
+    "invalid_fixture_reason", "fixture_input_unavailable",
+}
+FINGERPRINT_PRODUCTS = {
+    "sdk_google_atv64_x86_64": "android-tv",
+    "sdk_google_atv64_amati_x86_64": "google-tv",
+}
 PACKAGE_SERVICE_POLL_LIMIT = 4
 PACKAGE_SERVICE_POLL_INTERVAL_SECONDS = 1.0
 ADB_COMMAND_TIMEOUT_SECONDS = 3
@@ -112,7 +123,7 @@ def resolver_observation(value):
 def launcher_qualification(home, leanback):
     if home["status"] == "resolved" and leanback["status"] == "resolved":
         if home["package"] == leanback["package"]:
-            return "PASS", "both_resolved_same_package"
+            return "INCOMPLETE", "resolver_candidates_do_not_confirm_default_launcher"
         return "INCOMPLETE", "home_leanback_package_mismatch"
     return "INCOMPLETE", "home_or_leanback_not_resolved"
 
@@ -134,27 +145,125 @@ def parse_revision(revision):
     return "unknown"
 
 
+def _avd_result(status, target="unknown", avd_name="unknown", reason="fixture_input_unavailable", candidates=None):
+    if status not in {"resolved", "unavailable", "malformed", "ambiguous"}:
+        status, reason = "unavailable", "invalid_fixture_status"
+    if reason not in AVD_FAILURE_REASONS:
+        reason = "invalid_fixture_reason"
+    if not isinstance(target, str) or target not in TARGETS:
+        target = "unknown"
+    if status != "resolved":
+        target = "unknown"
+    safe_candidates = sorted({item for item in (candidates or []) if isinstance(item, str) and item in TARGETS})
+    return {
+        "status": status,
+        "target": target,
+        "avd_name": safe_text(avd_name, DEVICE_RE, 80),
+        "reason": reason,
+        "target_candidates": safe_candidates,
+    }
+
+
+def _avd_target_from_path(value):
+    normalized = str(value or "").strip().replace("\\", "/").rstrip("/")
+    parts = [part for part in normalized.split("/") if part]
+    if len(parts) < 4 or parts[-4] != "system-images" or parts[-3] != "android-36":
+        return "unknown"
+    target = parts[-2]
+    if target not in TARGETS or parts[-1] != "x86_64":
+        return "unknown"
+    return target
+
+
 def sanitize_avd_image(value):
     if isinstance(value, dict):
-        status = value.get("status")
-        status = status if isinstance(status, str) and status in {"resolved", "unavailable", "malformed", "ambiguous"} else "unavailable"
+        raw_status = value.get("status")
+        status_valid = isinstance(raw_status, str) and raw_status in {"resolved", "unavailable", "malformed", "ambiguous"}
+        status = raw_status if status_valid else "unavailable"
         raw_target = value.get("target")
         target = raw_target if isinstance(raw_target, str) and raw_target in TARGETS else "unknown"
-        avd_name = safe_text(value.get("avd_name"), DEVICE_RE, 80)
+        reason = value.get("reason", "fixture_input_unavailable" if status_valid else "invalid_fixture_status")
+        reason = reason if isinstance(reason, str) and reason in AVD_FAILURE_REASONS else "invalid_fixture_reason"
+        raw_candidates = value.get("target_candidates", [])
+        candidates = raw_candidates if isinstance(raw_candidates, list) else []
         if status != "resolved" or target == "unknown":
             target = "unknown"
-        return {"status": status, "target": target, "avd_name": avd_name}
+        if status == "resolved" and reason == "fixture_input_unavailable":
+            reason = "parsed"
+        return _avd_result(status, target, value.get("avd_name"), reason, candidates)
     if not isinstance(value, str):
-        return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
+        return _avd_result("unavailable", reason="fixture_input_unavailable")
     image_lines = [line.strip() for line in value.splitlines() if line.strip()]
-    if len(image_lines) > 1:
-        return {"status": "ambiguous", "target": "unknown", "avd_name": "unknown"}
     if not image_lines:
-        return {"status": "malformed", "target": "unknown", "avd_name": "unknown"}
-    match = AVD_IMAGE_RE.search(image_lines[0].rstrip("/"))
-    if not match:
-        return {"status": "malformed", "target": "unknown", "avd_name": "unknown"}
-    return {"status": "resolved", "target": match.group(1), "avd_name": "unknown"}
+        return _avd_result("malformed", reason="image_sysdir_missing")
+    targets = [_avd_target_from_path(line) for line in image_lines]
+    known_targets = sorted({target for target in targets if target in TARGETS})
+    if len(known_targets) > 1:
+        return _avd_result("ambiguous", reason="conflicting_config_targets", candidates=known_targets)
+    if len(known_targets) == 1 and all(target == known_targets[0] for target in targets):
+        reason = "parsed" if len(image_lines) == 1 else "parsed_consistent_duplicates"
+        return _avd_result("resolved", known_targets[0], reason=reason, candidates=known_targets)
+    if len(image_lines) > 1:
+        return _avd_result("ambiguous", reason="multiple_config_values", candidates=known_targets)
+    reason = "unknown_system_image_path" if image_lines else "image_sysdir_missing"
+    return _avd_result("malformed", reason=reason)
+
+
+def fingerprint_product_identity(fingerprint, device):
+    """Return the exact allowlisted emulator product identity, without substring matches."""
+    if not isinstance(fingerprint, str) or fingerprint == "unknown":
+        return "unknown", "unknown"
+    parts = fingerprint.split("/")
+    if len(parts) != 6 or not parts[2] or ":" not in parts[2]:
+        return "unknown", "unknown"
+    brand, product, device_release, build_id, incremental_type, tags = parts
+    fingerprint_device = device_release.split(":", 1)[0]
+    if not build_id or not incremental_type or not tags:
+        return "unknown", "unknown"
+    target = FINGERPRINT_PRODUCTS.get(product)
+    if brand != "google" or fingerprint_device != "emu64xa" or device != "emu64xa" or tags != "dev-keys":
+        return "no", target or "unknown"
+    if target is None:
+        return "no", "unknown"
+    return "yes", target
+
+
+def runtime_image_identity(target, api, abi, device, fingerprint, boot_completed,
+                           leanback_feature, sdk_installed, license_ok, package_service_status):
+    """Require all independent runtime observations before using the fingerprint fallback."""
+    target_valid = isinstance(target, str) and target in TARGETS
+    fingerprint_status, fingerprint_target = fingerprint_product_identity(fingerprint, device)
+    if fingerprint_status == "yes" and (not target_valid or fingerprint_target != target):
+        fingerprint_status = "no"
+    checks = {
+        "fingerprint_product": fingerprint_status,
+        "sdk_package_installed": sdk_installed,
+        "sdk_license_accepted": license_ok,
+        "package_service_ready": "yes" if package_service_status == "ready" else "unknown",
+        "boot_completed": boot_completed,
+        "api_36": "yes" if api == "36" else "no" if api != "unknown" else "unknown",
+        "abi_x86_64": "yes" if abi == "x86_64" else "no" if abi != "unknown" else "unknown",
+        "boot_device_emu64xa": "yes" if device == "emu64xa" else "no" if device != "unknown" else "unknown",
+        "leanback_feature": leanback_feature,
+    }
+    status = (
+        "no" if not target_valid or any(value == "no" for value in checks.values())
+        else "yes" if all(value == "yes" for value in checks.values())
+        else "unknown"
+    )
+    fingerprint_product = (
+        fingerprint.split("/")[1]
+        if isinstance(fingerprint, str) and fingerprint != "unknown" and len(fingerprint.split("/")) == 6
+        and fingerprint.split("/")[1] in FINGERPRINT_PRODUCTS
+        else "unknown"
+    )
+    return {
+        "status": status,
+        "fingerprint_status": fingerprint_status,
+        "fingerprint_target": fingerprint_target,
+        "fingerprint_product": fingerprint_product,
+        "support_checks": checks,
+    }
 
 
 def essential_check(value):
@@ -168,12 +277,19 @@ def sanitize_observations(
 ):
     target_valid = isinstance(target, str) and target in TARGETS
     props = props if isinstance(props, dict) else {}
-    property_results = {key: normalize_command_result(props.get(key)) for key in ("api", "abi", "device", "build")}
+    property_results = {
+        key: normalize_command_result(props.get(key))
+        for key in ("api", "abi", "device", "build", "boot_completed")
+    }
     values = {key: command_output(result).strip() for key, result in property_results.items()}
     api = values["api"] if re.fullmatch(r"\d{1,3}", values["api"]) else "unknown"
     abi = safe_text(values["abi"])
     device = safe_text(values["device"], DEVICE_RE, 80)
     fingerprint = safe_text(values["build"], FINGERPRINT_RE, 180)
+    api_status = "yes" if api == "36" else "no" if api != "unknown" else "unknown"
+    abi_status = "yes" if abi == "x86_64" else "no" if abi != "unknown" else "unknown"
+    device_status = "yes" if device == "emu64xa" else "no" if device != "unknown" else "unknown"
+    boot_completed = "yes" if values["boot_completed"] == "1" else "no" if values["boot_completed"] == "0" else "unknown"
 
     feature_result = normalize_command_result(features)
     feature_text = command_output(feature_result)
@@ -209,6 +325,10 @@ def sanitize_observations(
         else "yes" if target_valid and avd["target"] == target
         else "no"
     )
+    avd_candidates = avd["target_candidates"]
+    if (avd["reason"] == "conflicting_config_targets"
+            or any(candidate != target for candidate in avd_candidates)):
+        avd_target_status = "no"
     sdk_installed = "yes" if sdk_package_present is True else "no" if sdk_package_present is False else "unknown"
     license_ok = "yes" if sdk_license_accepted is True else "no" if sdk_license_accepted is False else "unknown"
     license_id = safe_text(sdk_license_id)
@@ -221,15 +341,29 @@ def sanitize_observations(
         else "no" if expected_apk_sha256
         else "not_checked"
     )
+    runtime_identity = runtime_image_identity(
+        target, api, abi, device, fingerprint, boot_completed, leanback_feature,
+        sdk_installed, license_ok, service_status,
+    )
+    runtime_identity_status = runtime_identity["status"]
+    fingerprint_status = runtime_identity["fingerprint_status"]
+    fingerprint_target = runtime_identity["fingerprint_target"]
+    identity_status = (
+        "contradictory" if avd_target_status == "no" or fingerprint_status == "no"
+        else "verified" if runtime_identity_status == "yes"
+        else "unknown"
+    )
     essential_checks = {
         "selected_image_target": "yes" if target_valid else "no",
         "avd_image_target": avd_target_status,
+        "runtime_image_identity": runtime_identity_status,
         "sdk_package_installed": sdk_installed,
         "sdk_license_accepted": license_ok,
         "package_service_ready": "yes" if service_status == "ready" else "unknown",
-        "api_36": "yes" if api == "36" else "no" if api != "unknown" else "unknown",
-        "abi_x86_64": "yes" if abi == "x86_64" else "no" if abi != "unknown" else "unknown",
-        "boot_device_available": "yes" if device != "unknown" else "unknown",
+        "boot_completed": boot_completed,
+        "api_36": api_status,
+        "abi_x86_64": abi_status,
+        "boot_device_emu64xa": device_status,
         "boot_fingerprint_available": "yes" if fingerprint != "unknown" else "unknown",
         "leanback_feature": leanback_feature,
         "apk_hash_available": "yes" if apk_sha256 != "unknown" else "unknown",
@@ -240,7 +374,13 @@ def sanitize_observations(
     if expected_hash_status != "not_checked":
         essential_checks["matches_workflow_build_apk"] = expected_hash_status
     essential_checks = {key: essential_check(value) for key, value in essential_checks.items()}
-    essential_status = "PASS" if all(value == "yes" for value in essential_checks.values()) else "FAIL"
+    essential_status = (
+        "PASS" if all(
+            value == "yes" for key, value in essential_checks.items()
+            if key != "avd_image_target"
+        ) and avd_target_status != "no"
+        else "FAIL"
+    )
     qualification_status = (
         "FAIL" if essential_status != "PASS"
         else "PASS" if launcher_status == "PASS"
@@ -252,9 +392,17 @@ def sanitize_observations(
         "selected_system_image": f"system-images/android-36/{target}/x86_64" if target_valid else "unknown",
         "avd_image_target": avd["target"],
         "avd_image_status": avd["status"],
+        "avd_image_reason": avd["reason"],
+        "avd_image_target_candidates": avd["target_candidates"],
         "avd_name": avd["avd_name"],
         "sdk_package_id": f"system-images;android-36;{target};x86_64" if target_valid else "unknown",
-        "system_image_source": "AVD config, SDK package metadata, and boot properties",
+        "system_image_source": "selected SDK package and verified runtime fingerprint/properties; AVD config corroborates when available",
+        "image_identity_status": identity_status,
+        "runtime_image_identity_status": runtime_identity_status,
+        "runtime_fingerprint_product": runtime_identity["fingerprint_product"],
+        "runtime_fingerprint_target": fingerprint_target,
+        "runtime_boot_completed": boot_completed,
+        "runtime_image_support_checks": runtime_identity["support_checks"],
         "system_image_license": license_id,
         "sdk_package_installed": sdk_installed,
         "sdk_package_version": revision,
@@ -386,27 +534,54 @@ def sdk_metadata(target, sdk_root):
 def read_avd_image():
     avd_home = os.environ.get("ANDROID_AVD_HOME", "")
     if not avd_home:
-        return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
+        return _avd_result("unavailable", reason="avd_home_unset")
     try:
-        configs = list(Path(avd_home).glob("*.avd/config.ini"))
+        configs = sorted(Path(avd_home).glob("*.avd/config.ini"))
     except OSError:
-        return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
+        return _avd_result("unavailable", reason="avd_home_unreadable")
     if not configs:
-        return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
+        return _avd_result("unavailable", reason="config_not_found")
+    selected_name = safe_text(os.environ.get("TV_AVD_NAME") or os.environ.get("ANDROID_AVD_NAME"), DEVICE_RE, 80)
+    if selected_name != "unknown":
+        configs = [path for path in configs if path.parent.name == f"{selected_name}.avd"]
+        if not configs:
+            return _avd_result("unavailable", avd_name=selected_name, reason="selected_config_not_found")
     if len(configs) != 1:
-        return {"status": "ambiguous", "target": "unknown", "avd_name": "unknown"}
+        return _avd_result("ambiguous", avd_name=selected_name, reason="multiple_avd_configs")
     config_path = configs[0]
     try:
         if config_path.stat().st_size > MAX_COMMAND_OUTPUT_CHARS:
-            return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
+            return _avd_result("unavailable", reason="config_too_large")
         lines = config_path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
-        return {"status": "unavailable", "target": "unknown", "avd_name": "unknown"}
-    values = [line.split("=", 1)[1].strip() for line in lines if line.startswith("image.sysdir.1=")]
+        return _avd_result("unavailable", reason="config_read_failed")
+    values = []
+    malformed_key = False
+    for line in lines:
+        candidate = line.strip()
+        if not candidate or candidate.startswith(("#", ";")):
+            continue
+        if re.match(r"^image\.sysdir\.1\b", candidate):
+            match = re.fullmatch(r"image\.sysdir\.1\s*=\s*(.*?)\s*", candidate)
+            if match and match.group(1):
+                values.append(match.group(1))
+            else:
+                malformed_key = True
+    avd_name = safe_text(config_path.parent.name.removesuffix(".avd"), DEVICE_RE, 80)
+    if malformed_key:
+        return _avd_result("malformed", avd_name=avd_name, reason="image_sysdir_malformed")
     if len(values) != 1:
-        return {"status": "ambiguous" if len(values) > 1 else "malformed", "target": "unknown", "avd_name": "unknown"}
+        status = "ambiguous" if len(values) > 1 else "malformed"
+        reason = "multiple_config_values" if len(values) > 1 else "image_sysdir_missing"
+        observation = sanitize_avd_image("\n".join(values)) if values else _avd_result(status, reason=reason)
+        observation["avd_name"] = avd_name
+        if len(values) > 1 and observation["reason"] != "conflicting_config_targets":
+            observation["status"] = "ambiguous"
+            observation["target"] = "unknown"
+            observation["reason"] = "multiple_config_values"
+        return observation
     observation = sanitize_avd_image(values[0])
-    observation["avd_name"] = safe_text(config_path.parent.name.removesuffix(".avd"), DEVICE_RE, 80)
+    observation["avd_name"] = avd_name
     return observation
 
 
@@ -424,6 +599,7 @@ def capture(target, apk_path, output):
         ("abi", "ro.product.cpu.abi"),
         ("device", "ro.product.device"),
         ("build", "ro.build.fingerprint"),
+        ("boot_completed", "sys.boot_completed"),
     ):
         props[key] = run_adb("shell", "getprop", prop)
     features = run_adb("shell", "pm", "list", "features")

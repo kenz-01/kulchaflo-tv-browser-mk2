@@ -25,9 +25,13 @@ test('API 36 image identity separates essential prerequisites from launcher qual
   });
   assert.equal(parsed.status, 0, parsed.stderr);
   const receipt = JSON.parse(parsed.stdout);
-  assert.equal(receipt.qualification_status, 'PASS');
+  assert.equal(receipt.qualification_status, 'INCOMPLETE');
   assert.equal(receipt.essential_prerequisites_status, 'PASS');
   assert.equal(receipt.diagnostics_allowed, true);
+  assert.equal(receipt.image_identity_status, 'verified');
+  assert.equal(receipt.runtime_image_identity_status, 'yes');
+  assert.equal(receipt.runtime_fingerprint_target, 'google-tv');
+  assert.equal(receipt.runtime_boot_completed, 'yes');
   assert.equal(receipt.sdk_package_installed, 'yes');
   assert.equal(receipt.sdk_package_version, '36');
   assert.equal(receipt.system_image_license, 'android-sdk-license');
@@ -35,13 +39,15 @@ test('API 36 image identity separates essential prerequisites from launcher qual
   assert.equal(receipt.selected_system_image, 'system-images/android-36/google-tv/x86_64');
   assert.equal(receipt.avd_image_target, 'google-tv');
   assert.equal(receipt.avd_image_status, 'resolved');
+  assert.equal(receipt.avd_image_reason, 'parsed');
   assert.equal(receipt.avd_name, 'test');
   assert.equal(receipt.sdk_package_id, 'system-images;android-36;google-tv;x86_64');
   assert.equal(receipt.home_launcher_package, 'com.google.android.apps.tv.launcherx');
   assert.equal(receipt.home_launcher_component, 'com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.MainActivity');
   assert.equal(receipt.home_resolver.status, 'resolved');
   assert.equal(receipt.leanback_resolver.status, 'resolved');
-  assert.equal(receipt.launcher_qualification_status, 'PASS');
+  assert.equal(receipt.launcher_qualification_status, 'INCOMPLETE');
+  assert.equal(receipt.launcher_qualification_reason, 'resolver_candidates_do_not_confirm_default_launcher');
   assert.equal(receipt.package_service.status, 'ready');
   assert.deepEqual(receipt.package_service.poll_statuses, ['transport_failure', 'success']);
   assert.equal(receipt.api, '36');
@@ -70,6 +76,26 @@ test('API 36 image identity separates essential prerequisites from launcher qual
   assert.equal(apkMismatch.status, 0);
   assert.equal(JSON.parse(apkMismatch.stdout).workflow_build_apk_match, 'no');
   assert.equal(JSON.parse(apkMismatch.stdout).qualification_status, 'FAIL');
+});
+
+test('runtime identity fallback requires exact fingerprint product and full boot evidence', () => {
+  const parser = resolve(process.cwd(), 'scripts/tv-emulator-environment.py');
+  for (const target of ['android-tv', 'google-tv']) {
+    const fixture = environmentFixtures.runtime_verified_without_avd_config[target];
+    const parsed = spawnSync('python3', [parser, '--parse'], {
+      input: JSON.stringify(fixture), encoding: 'utf8',
+      env: {...process.env, TV_EXPECTED_APK_SHA256: fixture.apk_sha256},
+    });
+    assert.equal(parsed.status, 0, parsed.stderr);
+    const receipt = JSON.parse(parsed.stdout);
+    assert.equal(receipt.avd_image_target, 'unknown');
+    assert.equal(receipt.avd_image_status, 'unavailable');
+    assert.equal(receipt.avd_image_reason, 'config_not_found');
+    assert.equal(receipt.runtime_image_identity_status, 'yes');
+    assert.equal(receipt.essential_prerequisites_status, 'PASS');
+    assert.equal(receipt.diagnostics_allowed, true);
+    assert.equal(receipt.launcher_qualification_status, 'INCOMPLETE');
+  }
 });
 
 test('HOME and Leanback resolvers distinguish full, abbreviated, absent, unavailable, malformed, and ambiguous results', () => {

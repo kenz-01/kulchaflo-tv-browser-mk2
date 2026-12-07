@@ -338,7 +338,7 @@ jobs:
                       sources=item.get("sources",{})
                       if not isinstance(sources,dict): sources={}
                       stream.write(f"### {target}\n\n")
-                      stream.write(f"- Image `{system.get('sdk_package_id','unknown')}` rev `{system.get('sdk_package_version','unknown')}`, AVD target `{system.get('avd_image_target','unknown')}` (`{system.get('avd_image_status','unknown')}`), device `{system.get('device','unknown')}`, fingerprint `{system.get('build_fingerprint','unknown')}`\n")
+                      stream.write(f"- Image `{system.get('sdk_package_id','unknown')}` rev `{system.get('sdk_package_version','unknown')}`, identity `{system.get('image_identity_status','unknown')}` / runtime `{system.get('runtime_image_identity_status','unknown')}`, AVD `{system.get('avd_image_target','unknown')}` (`{system.get('avd_image_status','unknown')}/{system.get('avd_image_reason','unknown')}`), boot completed `{system.get('runtime_boot_completed','unknown')}`, device `{system.get('device','unknown')}`, fingerprint `{system.get('build_fingerprint','unknown')}`\n")
                       stream.write(f"- Essential prerequisites `{system.get('essential_prerequisites_status','unknown')}`; launcher qualification `{system.get('launcher_qualification_status','unknown')}`; HOME `{system.get('home_resolver',{}).get('status','unknown')}` / `{system.get('home_launcher_component','unknown')}`; Leanback resolver `{system.get('leanback_resolver',{}).get('status','unknown')}` / `{system.get('leanback_resolver',{}).get('component','unknown')}`\n")
                       for provider in ("zns","telesistema"):
                           for phase in ("cold_process","warm_navigation"):
