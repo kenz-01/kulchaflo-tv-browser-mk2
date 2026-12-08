@@ -6,16 +6,15 @@ import hashlib
 import json
 import os
 import re
-import selectors
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from tv_pid_logcat import capture_pid_logcat
+
 MAX_LOG_BYTES = 64 * 1024
 MAX_LOG_SCAN_BYTES = 1024 * 1024
-MAX_LOG_LINE_BYTES = 8192
 LOG_CAPTURE_TIMEOUT_SECONDS = 8
 PHASES = (
     "zns-outer-player-first",
@@ -744,94 +743,21 @@ def capture_logcat(boundary_context=None, expected_phase=None):
     if pid_result.returncode != 0 or not pid_text or not re.fullmatch(r"\d{1,10}", pid_text[0]):
         return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
                         marker_log_status="not_attempted")
-    try:
-        process = subprocess.Popen(
-            # Read the retained app log from the earlier logcat clear. A
-            # fixed tail count could silently discard the initial navigation
-            # lines while still looking like a complete capture.
-            ["adb", "logcat", "-d", "-v", "epoch", "--pid", pid_text[0]],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        return sanitize("", "incomplete", boundary_context=boundary_context, expected_phase=expected_phase,
+    status, captured = capture_pid_logcat(
+        pid_text[0], lambda line: APP_LOG_TAG.search(line) or LEGACY_APP_LOG_TAG.search(line),
+        timeout=LOG_CAPTURE_TIMEOUT_SECONDS, scan_limit=MAX_LOG_SCAN_BYTES, byte_limit=MAX_LOG_BYTES,
+    )
+    if status not in {"complete", "missing_app_telemetry"}:
+        return sanitize(captured, "truncated" if status == "truncated" else "incomplete",
+                        boundary_context=boundary_context, expected_phase=expected_phase,
                         marker_log_status="not_attempted")
-
-    deadline = time.monotonic() + LOG_CAPTURE_TIMEOUT_SECONDS
-    truncated = False
-    scanned_bytes = 0
-    pending = bytearray()
-    discarding_long_line = False
-    selected_lines = []
-    selected_bytes = 0
-
-    def retain_selected_line(line):
-        nonlocal selected_bytes, truncated
-        encoded_size = len(line.encode("utf-8", errors="replace")) + 1
-        if selected_bytes + encoded_size > MAX_LOG_BYTES:
-            truncated = True
-            return
-        selected_lines.append(line)
-        selected_bytes += encoded_size
-
-    with selectors.DefaultSelector() as selector:
-        selector.register(process.stdout, selectors.EVENT_READ)
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not selector.select(remaining):
-                process.kill()
-                process.wait()
-                process.stdout.close()
-                return sanitize("\n".join(selected_lines), "incomplete", boundary_context=boundary_context,
-                                expected_phase=expected_phase, marker_log_status="not_attempted")
-            chunk = os.read(process.stdout.fileno(), 8192)
-            if not chunk:
-                break
-            scanned_bytes += len(chunk)
-            if scanned_bytes > MAX_LOG_SCAN_BYTES:
-                truncated = True
-                process.kill()
-                process.wait()
-                break
-            for byte in chunk:
-                if byte == 10:
-                    if not discarding_long_line:
-                        line = bytes(pending).decode("utf-8", errors="replace")
-                        if APP_LOG_TAG.search(line) or LEGACY_APP_LOG_TAG.search(line):
-                            retain_selected_line(line)
-                    pending.clear()
-                    discarding_long_line = False
-                    continue
-                if discarding_long_line:
-                    continue
-                pending.append(byte)
-                if len(pending) > MAX_LOG_LINE_BYTES:
-                    truncated = True
-                    pending.clear()
-                    discarding_long_line = True
-    if pending and not discarding_long_line:
-        line = bytes(pending).decode("utf-8", errors="replace")
-        if APP_LOG_TAG.search(line) or LEGACY_APP_LOG_TAG.search(line):
-            retain_selected_line(line)
-    process.stdout.close()
-    if truncated:
-        return sanitize("\n".join(selected_lines), "truncated", boundary_context=boundary_context,
-                        expected_phase=expected_phase, marker_log_status="not_attempted")
-    try:
-        return_code = process.wait(timeout=max(0.1, deadline - time.monotonic()))
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-        return sanitize("\n".join(selected_lines), "incomplete", boundary_context=boundary_context,
-                        expected_phase=expected_phase, marker_log_status="not_attempted")
-    status = "complete" if return_code == 0 else "incomplete"
     marker_log = ""
     marker_log_status = "command_succeeded"
     serial = None
     if boundary_context is not None:
         marker_log, marker_log_status = capture_marker_log()
         serial = capture_device_serial()
-    return sanitize("\n".join(selected_lines), status, boundary_context, marker_log,
+    return sanitize(captured, "complete", boundary_context, marker_log,
                     serial, expected_phase, marker_log_status)
 
 

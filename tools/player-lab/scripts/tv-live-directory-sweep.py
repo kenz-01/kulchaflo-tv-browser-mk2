@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from tv_pid_logcat import capture_pid_logcat
+
 
 ROOT = Path(__file__).resolve().parents[3]
 CONFIG = ROOT / "tools/player-lab/config/live-tv-directory.json"
@@ -23,8 +25,12 @@ MAX_CHANNEL_SECONDS = 15
 MAX_TOTAL_SECONDS = 1500
 MAX_LOG_BYTES = 1024 * 1024
 MAX_LOG_LINES = 3000
+CAPTURE_CONTROLS = ("telemicro-canal-5", "zns-tv", "bizz-tv")
 MAX_SCREENSHOT_BYTES = 256 * 1024
-TAG = re.compile(r"\bKfMkIIGV:(GvNav|GvExt|GvMedia|GvBrowserMedia):\s*(.*)$")
+TAG = re.compile(
+    r"^\s*(?:\S+\s+)?\d+\s+\d+\s+[VDIWEF]\s+"
+    r"KfMkIIGV:(GvNav|GvExt|GvMedia|GvBrowserMedia)\s*:\s*(.*)$"
+)
 LOG_HEADER = re.compile(r"^\s*(\d{10}(?:\.\d{1,9})?)\s+(\d{1,10})\s+\d{1,10}\s+[VDIWEF]\s+")
 TAB = re.compile(r"\btabId=([A-Za-z0-9_-]{1,64})\b")
 CHANNEL_PATH = re.compile(r"^/channels/([a-z0-9]+(?:-[a-z0-9]+)*)/?$")
@@ -75,24 +81,18 @@ def valid_tab_id(message):
     return matches[0]
 
 
-def classify_log_capture(result, max_lines=MAX_LOG_LINES):
-    """Detect both byte truncation and the explicit bounded logcat tail."""
-    if result.get("status") == "output_truncated":
-        return "truncated", ""
-    if result.get("status") != "success":
-        return "incomplete", ""
-    text = result.get("stdout", "")
-    if not isinstance(text, str):
-        return "incomplete", ""
-    if len(text.splitlines()) >= max_lines:
-        return "truncated", ""
-    return "complete", text
+def capture_observation(pid, timeout):
+    status, text = capture_pid_logcat(
+        pid, TAG.match, timeout=timeout, scan_limit=MAX_LOG_BYTES,
+        byte_limit=MAX_LOG_BYTES, line_limit=MAX_LOG_LINES, threadtime=True,
+    )
+    return status, text if status == "complete" else ""
 
 
 def parse_observation(text, channel, capture_status="complete", *, observation_window_status="complete",
                       process_continuity="unknown", expected_pid=None, route_command_status="success"):
     """Reduce one cleared-logcat observation to route/tab/process-bound evidence."""
-    if capture_status not in {"complete", "truncated", "incomplete"}:
+    if capture_status not in {"complete", "truncated", "incomplete", "missing_app_telemetry"}:
         capture_status = "incomplete"
     if observation_window_status not in {"complete", "short", "not_started"}:
         observation_window_status = "short"
@@ -100,7 +100,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     nav_events = []
     telemetry = []
     for order, line in enumerate(text.splitlines()):
-        match = TAG.search(line)
+        match = TAG.match(line)
         if not match:
             continue
         tag, message = match.groups()
@@ -115,7 +115,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         tab_id = valid_tab_id(message)
 
         if tag == "GvNav" and message.startswith(("page start ", "page stop ", "load error ")):
-            url_match = re.search(r"\burl=(https?://\S+)", message)
+            url_match = re.search(r"\b(?:url|uri)=(https?://\S+)", message)
             route_id = (channel_route_id(url_match.group(1)) or "other") if url_match else None
             event = {"order": order, "timestamp": timestamp, "tab_id": tab_id, "pid": pid, "route_id": route_id}
             if message.startswith("page start "):
@@ -144,6 +144,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
                 telemetry.append({"order": order, "timestamp": timestamp, "tab_id": tab_id, "pid": pid,
                                   "kind": "position", "position": float(position_match.group(1))})
 
+    process_valid = process_continuity in {"yes", "cold_process_launched"} and expected_pid is not None
     starts = [event for event in nav_events if event["kind"] == "start"]
     selected_start = starts[0] if starts else None
     tab_id = selected_start["tab_id"] if selected_start else None
@@ -153,6 +154,8 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     elif selected_start is None:
         route_association = "not_observed" if observation_window_status == "complete" else "unknown"
     elif selected_start["route_id"] is None or selected_start["timestamp"] is None or tab_id is None or selected_start["pid"] is None:
+        route_association = "unknown"
+    elif not process_valid or selected_start["pid"] != expected_pid:
         route_association = "unknown"
     elif selected_start["route_id"] != channel["id"]:
         route_association = "requested_route_mismatch"
@@ -190,9 +193,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         navigation = "unknown"
     elif selected_start is None:
         navigation = "not_observed" if observation_window_status == "complete" else "unknown"
-    elif selected_start["route_id"] is None:
-        navigation = "unknown"
-    elif selected_start["route_id"] != channel["id"]:
+    elif route_association == "requested_route_mismatch":
         navigation = "requested_route_mismatch"
     elif route_association != "associated":
         navigation = "unknown"
@@ -203,7 +204,6 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     else:
         navigation = "started"
 
-    process_valid = process_continuity in {"yes", "cold_process_launched"} and expected_pid is not None
     after_start = [event for event in telemetry if selected_start and event["order"] > selected_start["order"]]
     pre_route_telemetry = [event for event in after_start if event["timestamp"] is not None
                            and selected_start and selected_start["timestamp"] is not None
@@ -213,8 +213,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
                                 and event["timestamp"] == selected_start["timestamp"]]
     post_route = [event for event in after_start if event not in pre_route_telemetry]
     relevant_tab_items = [event for event in post_route if event["tab_id"] == tab_id]
-    invalid_attribution = (route_association != "associated" or not process_valid or invalid_route_event_boundary
-                           or selected_start is None or selected_start.get("pid") != expected_pid
+    invalid_attribution = (route_association != "associated" or invalid_route_event_boundary
                            or bool(boundary_equal_telemetry))
     if any(event["timestamp"] is None or event["pid"] != expected_pid for event in relevant_tab_items):
         invalid_attribution = True
@@ -369,6 +368,24 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     }
 
 
+def capture_control_result(observation):
+    if observation["navigation_command_status"] != "success":
+        return "navigation_command_" + observation["navigation_command_status"]
+    if observation["log_capture"] != "complete":
+        return observation["log_snapshot_status"]
+    if observation["observation_window_status"] != "complete":
+        return "observation_window_short"
+    if observation["app_process_continuity"] not in {"yes", "cold_process_launched"}:
+        return "process_continuity_unverified"
+    if observation["route_start_events_observed"] == 0:
+        return "application_tags_seen_without_route_start"
+    if observation["route_event_association"] != "associated":
+        return "route_start_" + observation["route_event_association"]
+    if observation["route_measurement_status"] != "measured":
+        return "route_tab_pid_or_epoch_unverified"
+    return "verified"
+
+
 def command(args, timeout=8, max_bytes=MAX_LOG_BYTES):
     try:
         result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -448,6 +465,9 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     catalog = load_catalog()
+    channels_by_id = {channel["id"]: channel for channel in catalog["channels"]}
+    controls = [channels_by_id[channel_id] for channel_id in CAPTURE_CONTROLS]
+    remaining_channels = [channel for channel in catalog["channels"] if channel["id"] not in CAPTURE_CONTROLS]
     if not 1 <= observe_seconds <= MAX_CHANNEL_SECONDS or not 1 <= total_budget <= MAX_TOTAL_SECONDS:
         raise ValueError("observation bounds exceed the approved directory sweep limits")
     digest = hashlib.sha256(Path(apk).read_bytes()).hexdigest()
@@ -471,6 +491,7 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
         "measured_channel_count": 0,
         "not_attempted_channel_count": len(catalog["channels"]),
         "automatic_retries": 0,
+        "capture_qualification": {"status": "not_run", "planned_controls": list(CAPTURE_CONTROLS), "results": {}},
         "observation_limits": {"per_channel_seconds": observe_seconds, "overall_seconds": total_budget, "logcat_line_cap": MAX_LOG_LINES, "logcat_byte_cap": MAX_LOG_BYTES, "screenshots_max_bytes_each": MAX_SCREENSHOT_BYTES if capture_screenshots else 0},
         "test_actions": {"autoplay_policy_changed": False, "play_or_pause_dispatched": False, "mute_or_volume_changed": False, "fullscreen_forced": False, "synthetic_remote_input": False, "embedded_stream_urls_retained": False},
         "acceptance": {"visible_picture": "not_tested", "audible_output": "not_tested", "physical_bravia": "not_tested"},
@@ -538,10 +559,12 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
     }
 
     sweep_started = time.monotonic()
+    qualification = receipt["capture_qualification"]
+    qualification["status"] = "incomplete"
     receipt["failure_stage"] = "channel_observation"
     receipt["failure_observation"] = "channel_sweep_incomplete"
     stopped_reason = None
-    for index, channel in enumerate(catalog["channels"]):
+    for index, channel in enumerate(controls + remaining_channels):
         remaining = total_budget - (time.monotonic() - sweep_started)
         if remaining <= 0.05:
             stopped_reason = "overall_budget_exhausted_before_route"
@@ -575,8 +598,6 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
         observation_started = time.monotonic()
         navigation_command = runner(["adb", "shell", "am", "start", "-W", "-n", ACTIVITY, "-e", "url", channel["catalogRoute"]], timeout=min(10, remaining), max_bytes=8192)
         receipt["attempted_channel_count"] += 1
-        raw_log = ""
-        capture_status = "incomplete"
         remaining = total_budget - (time.monotonic() - sweep_started)
         if remaining > 0.05:
             elapsed = time.monotonic() - observation_started
@@ -584,35 +605,43 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
             if observe_for > 0:
                 sleeper(observe_for)
         remaining = total_budget - (time.monotonic() - sweep_started)
+        snapshot_process = before
+        if before["state"] != "running" and remaining > 0.05:
+            snapshot_process = app_pid(timeout=min(4, remaining), runner=runner)
+        pid = (snapshot_process["pid"] if snapshot_process["state"] == "running"
+               and snapshot_process["diagnostic_status"] == "success" else None)
+        remaining = total_budget - (time.monotonic() - sweep_started)
         if remaining > 0.05:
-            snapshot = runner(["adb", "logcat", "-d", "-v", "epoch", "-t", str(MAX_LOG_LINES + 1), "KfMkIIGV:V", "*:S"], timeout=min(6, remaining), max_bytes=MAX_LOG_BYTES)
-            capture_status, raw_log = classify_log_capture(snapshot)
+            snapshot_status, raw_log = capture_observation(pid, min(6, remaining))
         else:
-            capture_status = "incomplete"
-        observation_finished = time.monotonic()
-        actual_observation_seconds = max(0.0, observation_finished - observation_started)
+            snapshot_status, raw_log = "observation_budget_exhausted", ""
+        capture_status = (snapshot_status if snapshot_status in {"complete", "truncated", "missing_app_telemetry"}
+                          else "incomplete")
+        actual_observation_seconds = max(0.0, time.monotonic() - observation_started)
         window_status = "complete" if actual_observation_seconds >= observe_seconds else "short"
 
         remaining = total_budget - (time.monotonic() - sweep_started)
         after = app_pid(timeout=min(4, remaining), runner=runner) if remaining > 0.05 else {"state": "unknown", "pid": None, "diagnostic_status": "observation_budget_exhausted"}
-        if before["state"] == "running" and after["state"] == "running" and before["pid"] == after["pid"]:
-            process_continuity = "yes"
-        elif before["state"] == "absent" and after["state"] == "running":
-            process_continuity = "cold_process_launched"
-        elif after["state"] == "unknown" or before["state"] == "unknown":
+        if (before["diagnostic_status"] != "success" or after["diagnostic_status"] != "success"
+                or before["state"] == "unknown" or after["state"] == "unknown"):
             process_continuity = "unknown"
+        elif before["state"] == "running" and after["state"] == "running" and pid == after["pid"]:
+            process_continuity = "yes"
+        elif before["state"] == "absent" and after["state"] == "running" and pid == after["pid"]:
+            process_continuity = "cold_process_launched"
         else:
             process_continuity = "no_or_changed"
         observation = parse_observation(
             raw_log, channel, capture_status,
             observation_window_status=window_status,
             process_continuity=process_continuity,
-            expected_pid=after["pid"] if after["state"] == "running" else None,
+            expected_pid=pid,
             route_command_status=navigation_command["status"],
         )
         observation["navigation_command_status"] = navigation_command["status"]
         observation["route_attempt_status"] = ("intent_invoked_command_succeeded" if navigation_command["status"] == "success"
                                                 else "intent_invoked_command_failed")
+        observation["log_snapshot_status"] = snapshot_status
         observation["log_clear_status"] = log_clear["status"]
         observation["route_attempted"] = True
         observation["route_attempt_observation"] = "navigation_intent_command_invoked"
@@ -620,6 +649,8 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
         observation["observation_window_status"] = window_status
         observation["app_process_before"] = before["state"]
         observation["app_process_after"] = after["state"]
+        observation["app_process_probe_status_after"] = after["diagnostic_status"]
+        observation["snapshot_process_probe_status"] = snapshot_process["diagnostic_status"]
         observation["app_process_continuity"] = process_continuity
         observation["observation_phase"] = "cold_process_launch" if index == 0 and process_continuity == "cold_process_launched" else "warm_navigation_same_process" if index > 0 and process_continuity == "yes" else "process_continuity_unconfirmed"
         observation["channel_id"] = channel["id"]
@@ -636,15 +667,28 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
         if observation["measurement_status"] == "measured":
             receipt["measured_channel_count"] += 1
         receipt["not_attempted_channel_count"] = receipt["planned_channel_count"] - receipt["attempted_channel_count"]
+        if index < len(controls):
+            qualification["results"][channel["id"]] = capture_control_result(observation)
+            if index == len(controls) - 1:
+                if "verified" in qualification["results"].values():
+                    qualification["status"] = "verified"
+                else:
+                    qualification["status"] = "unverified"
+                    stopped_reason = "no_representative_route_with_attributed_application_telemetry"
         write_json(output_dir / "directory-sweep.json", receipt)
-        if after["state"] == "absent":
+        if after["state"] == "absent" and after["diagnostic_status"] == "success":
             receipt["failure_stage"] = "app_process"
             receipt["failure_observation"] = "app_process_absent_after_navigation"
             stopped_reason = "app_process_absent_after_navigation"
+        elif navigation_command["status"] == "transport_failure":
+            stopped_reason = "navigation_command_transport_failure"
+        if stopped_reason:
             break
-        if log_clear["status"] == "transport_failure" or navigation_command["status"] == "transport_failure" or capture_status == "incomplete" and remaining <= 0.05:
-            stopped_reason = "device_transport_or_budget_failure"
-            break
+    if qualification["status"] != "verified":
+        qualification["stop_reason"] = stopped_reason or "controls_did_not_finish"
+        if receipt["failure_stage"] == "channel_observation":
+            receipt["failure_stage"] = "capture_qualification"
+            receipt["failure_observation"] = qualification["stop_reason"]
 
     processed_ids = {row.get("channel_id") for row in receipt["channels"]}
     if len(processed_ids) < len(catalog["channels"]):
@@ -677,6 +721,9 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
                            for row in receipt["channels"])
     log_clear_failures = any(row.get("log_clear_status") != "success" for row in receipt["channels"])
     if (receipt["attempted_channel_count"] == len(catalog["channels"])
+            and qualification["status"] == "verified"
+            and stopped_reason is None
+            and not receipt["overall_observation_budget_exceeded"]
             and receipt.get("apk_install") == "success"
             and not command_failures and not capture_failures and not log_clear_failures):
         receipt["harness_status"] = "PASS"
@@ -685,7 +732,12 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
     elif receipt["attempted_channel_count"] > 0 and receipt.get("apk_install") == "success":
         receipt["harness_status"] = "INCOMPLETE"
         if receipt["failure_observation"] == "channel_sweep_incomplete":
-            receipt["failure_observation"] = stopped_reason or "overall_budget_or_app_process_stopped_remaining_routes"
+            receipt["failure_observation"] = stopped_reason or (
+                "route_command_failed" if command_failures else
+                "one_or_more_log_captures_incomplete" if capture_failures else
+                "overall_budget_exceeded" if receipt["overall_observation_budget_exceeded"] else
+                "route_sweep_incomplete"
+            )
     write_json(output_dir / "directory-sweep.json", receipt)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
@@ -698,6 +750,7 @@ def execute(apk, output_dir, expected_hash, capture_screenshots=False, observe_s
         with open(summary, "a", encoding="utf-8") as stream:
             stream.write("## Whole-directory passive TV sweep\n\n")
             stream.write(f"- Harness `{receipt['harness_status']}`; requested {receipt['planned_channel_count']} catalog routes, attempted {receipt['attempted_channel_count']} once; automatic retries `0`.\n")
+            stream.write(f"- Representative capture qualification `{qualification['status']}`; outcomes `{json.dumps(qualification['results'], sort_keys=True)}`.\n")
             stream.write(f"- App install `{receipt.get('apk_install','unknown')}`; universal APK SHA-256 `{digest}`; emulator device preflight `{receipt['device_identity_status']}`.\n")
             stream.write(f"- Cold-process baseline `{receipt.get('cold_process_baseline',{}).get('status','unknown')}`; browser profile data cleared `no`; later routes use same-process warm navigation where continuity is observed.\n")
             stream.write(f"- Official Kulcha Flo channel route completed `{navigation}`; media candidate signals `{candidates}`; browser media-time progression `{progression}`; progression not observed in the full window `{no_progression}`.\n")
@@ -718,7 +771,7 @@ def main():
     parser.add_argument("--no-screenshots", action="store_true")
     parser.add_argument("--parse", action="store_true")
     parser.add_argument("--channel-id")
-    parser.add_argument("--capture-status", choices=("complete", "truncated", "incomplete"), default="complete")
+    parser.add_argument("--capture-status", choices=("complete", "truncated", "incomplete", "missing_app_telemetry"), default="complete")
     parser.add_argument("--observation-window-status", choices=("complete", "short", "not_started"), default="complete")
     parser.add_argument("--process-continuity", choices=("yes", "cold_process_launched", "no_or_changed", "unknown"), default="unknown")
     parser.add_argument("--expected-pid")

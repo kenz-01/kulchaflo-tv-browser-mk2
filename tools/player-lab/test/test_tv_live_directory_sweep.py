@@ -1,6 +1,9 @@
 import hashlib
 import importlib.util
 import json
+import os
+import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +13,8 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "tv-live-directory-sweep.py"
 SPEC = importlib.util.spec_from_file_location("tv_live_directory_sweep", SCRIPT)
 sweep = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(sweep)
+with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+    SPEC.loader.exec_module(sweep)
 
 
 class LiveDirectorySweepTests(unittest.TestCase):
@@ -69,6 +73,7 @@ class LiveDirectorySweepTests(unittest.TestCase):
             with self.subTest(continuity=continuity, pid=pid):
                 result = self.parse(continuity=continuity, pid=pid)
                 self.assertEqual(result["telemetry_attribution_status"], "unknown")
+                self.assertEqual(result["navigation_status"], "unknown")
                 self.assertEqual(result["candidate_signal"], "unknown")
                 self.assertEqual(result["media_time_progression"], "unknown")
 
@@ -114,7 +119,7 @@ class LiveDirectorySweepTests(unittest.TestCase):
 
     def test_load_error_is_reported_without_guessing_source_or_app_fault(self):
         text = "\n".join([self.route_start,
-                          f"1796720002.000 100 200 I KfMkIIGV:GvNav: load error tabId=tab-a url={self.channel['catalogRoute']}"])
+                          f"1796720002.000 100 200 I KfMkIIGV:GvNav: load error tabId=tab-a uri={self.channel['catalogRoute']}"])
         result = self.parse(text)
         self.assertEqual(result["navigation_status"], "failed")
         self.assertEqual(result["source_availability_assessment"], "not_assessed_by_browser_media_telemetry")
@@ -193,11 +198,59 @@ class LiveDirectorySweepTests(unittest.TestCase):
         self.assertEqual(result["media_time_counter_reset"], "observed")
         self.assertEqual(result["media_time_progression"], "unknown_after_observation_boundary")
 
-    def test_logcat_tail_or_byte_truncation_is_never_reported_as_absence(self):
-        capture, text = sweep.classify_log_capture({"status": "success", "stdout": "line\n" * sweep.MAX_LOG_LINES})
-        self.assertEqual((capture, text), ("truncated", ""))
-        capture, text = sweep.classify_log_capture({"status": "output_truncated", "stdout": ""})
-        self.assertEqual((capture, text), ("truncated", ""))
+    def test_capture_command_and_kotlin_logger_formats_reach_parser(self):
+        logger = (sweep.ROOT / "app-gv/src/main/java/com/kulchaflo/tv/mk2/gv/util/GvLogger.kt").read_text()
+        activity = (sweep.ROOT / "app-gv/src/main/java/com/kulchaflo/tv/mk2/gv/app/GeckoBrowserActivity.kt").read_text()
+        prefix = re.search(r'APP_TAG = "([^"]+)"', logger)[1]
+        self.assertIn('Log.i("$APP_TAG:$tag", message)', logger)
+        self.assertIn('GvLogger.i("GvNav", "page start tabId=${tab?.id ?: "unknown"} url=$url")', activity)
+        self.assertIn('GvLogger.i("GvNav", "page stop tabId=${tab?.id ?: "unknown"} success=$success url=$pageUrl")', activity)
+        log = self.log.replace("KfMkIIGV", prefix)
+        foreign = log.replace(f"I {prefix}:", f"I OtherTag: {prefix}:")
+        foreign = foreign.replace(f"D {prefix}:", f"D OtherTag: {prefix}:")
+        with tempfile.TemporaryDirectory() as temporary:
+            adb = Path(temporary) / "adb"
+            adb.write_text(
+                "#!/usr/bin/env python3\nimport os, sys\nfrom pathlib import Path\n"
+                "expected = ['logcat', '-d', '-v', 'threadtime', '-v', 'epoch', '--pid', '100']\n"
+                "if sys.argv[1:] != expected: sys.exit(2)\n"
+                "sys.stdout.buffer.write(Path(os.environ['TV_CAPTURE_FIXTURE']).read_bytes())\n"
+                "sys.exit(int(os.environ.get('TV_CAPTURE_EXIT', '0')))\n"
+            )
+            adb.chmod(0o755)
+            for output, status, measured in (
+                ("--------- beginning of main\n" + foreign + "\n" + log, "complete", "measured"),
+                ("", "missing_app_telemetry", "incomplete"),
+                ("--------- beginning of main\n", "missing_app_telemetry", "incomplete"),
+                (foreign, "missing_app_telemetry", "incomplete"),
+                (log.replace(" 100 200 ", " 101 200 "), "complete", "incomplete"),
+                (log.replace(self.start + " ", "", 1), "complete", "incomplete"),
+                (log.replace("tabId=tab-a url=", "tabId=unknown url=", 1), "complete", "incomplete"),
+                ((log + "\n") * 500, "truncated", "incomplete"),
+                ("noise\n" * 200000, "truncated", "incomplete"),
+            ):
+                with self.subTest(status=status, measured=measured), patch.dict(os.environ, {
+                    "PATH": temporary + os.pathsep + os.environ["PATH"],
+                }):
+                    fixture = Path(temporary) / "fixture.txt"
+                    fixture.write_text(output)
+                    with patch.dict(os.environ, {"TV_CAPTURE_FIXTURE": str(fixture)}):
+                        capture_status, captured = sweep.capture_observation("100", 3)
+                    self.assertEqual(capture_status, status)
+                    result = self.parse(captured, capture=capture_status)
+                    self.assertEqual(result["measurement_status"], measured)
+                    self.assertEqual(result["route_start_events_observed"], 1 if status == "complete" else 0)
+                    self.assertEqual(result["media_time_progression"], "observed" if measured == "measured" else "unknown")
+                    self.assertNotIn("player.example", json.dumps(result))
+
+            fixture.write_text(log)
+            with patch.dict(os.environ, {
+                "PATH": temporary + os.pathsep + os.environ["PATH"],
+                "TV_CAPTURE_FIXTURE": str(fixture), "TV_CAPTURE_EXIT": "1",
+            }):
+                self.assertEqual(sweep.capture_observation("100", 3), ("command_failed", ""))
+
+    def test_incomplete_or_truncated_capture_is_unknown(self):
         for status in ("incomplete", "truncated"):
             with self.subTest(status=status):
                 result = self.parse(capture=status)
@@ -225,7 +278,7 @@ class LiveDirectorySweepTests(unittest.TestCase):
         self.assertEqual(result["navigation_status"], "requested_route_mismatch")
         self.assertEqual(result["media_time_progression"], "unknown")
 
-    def test_all_seventy_one_routes_use_one_install_and_have_separate_measured_coverage(self):
+    def run_mock_sweep(self, mode):
         catalog = sweep.load_catalog()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -234,18 +287,25 @@ class LiveDirectorySweepTests(unittest.TestCase):
             digest = hashlib.sha256(apk.read_bytes()).hexdigest()
             output = root / "out"
             current_channel = [None]
+            attempted = []
+            install_calls = []
             process_calls = [0]
             clock = [0.0]
 
             def route_log(item):
-                return "\n".join([
+                if mode == "empty" or (mode == "partial" and item["id"] in {"telemicro-canal-5", "bizz-tv"}):
+                    return "missing_app_telemetry", ""
+                logs = [
                     f"1796720000.000 123 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={item['catalogRoute']}",
                     "1796720001.000 123 200 I KfMkIIGV:GvExt: media observer message tabId=tab-a type=media-evidence phase=load pageUrl=https://player.example/redacted candidateCount=1 source=listener",
-            "1796720002.000 123 200 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=tab-a",
+                    "1796720002.000 123 200 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=tab-a",
                     "1796720003.000 123 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=10.0 duration=500.0 rate=1.0",
                     "1796720005.000 123 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=12.0 duration=500.0 rate=1.0",
                     f"1796720006.000 123 200 I KfMkIIGV:GvNav: page stop tabId=tab-a success=true url={item['catalogRoute']}",
-                ])
+                ]
+                if mode == "partial":
+                    logs = [logs[0]]  # Matched page start alone qualifies capture.
+                return "complete", "\n".join(logs)
 
             def fake_runner(args, timeout=8, max_bytes=sweep.MAX_LOG_BYTES):
                 if "tv-emulator-environment.py" in " ".join(map(str, args)):
@@ -259,6 +319,7 @@ class LiveDirectorySweepTests(unittest.TestCase):
                     }), encoding="utf-8")
                     return {"status": "success", "stdout": "{}"}
                 if args[:2] == ["adb", "install"]:
+                    install_calls.append(args)
                     return {"status": "success", "stdout": ""}
                 if args[:3] == ["adb", "shell", "am"] and "force-stop" in args:
                     return {"status": "success", "stdout": ""}
@@ -266,10 +327,9 @@ class LiveDirectorySweepTests(unittest.TestCase):
                     return {"status": "success", "stdout": ""}
                 if "am" in args and "start" in args:
                     route = args[args.index("url") + 1]
+                    attempted.append(route)
                     current_channel[0] = next(item for item in catalog["channels"] if item["catalogRoute"] == route)
                     return {"status": "success", "stdout": ""}
-                if args[:2] == ["adb", "logcat"] and "-d" in args:
-                    return {"status": "success", "stdout": route_log(current_channel[0])}
                 raise AssertionError(f"unexpected command: {args}")
 
             def process_probe(*_args, **_kwargs):
@@ -283,29 +343,66 @@ class LiveDirectorySweepTests(unittest.TestCase):
 
             with patch.object(sweep, "devices_ready", return_value={"status": "success", "device_count": 1}), \
                  patch.object(sweep, "app_pid", side_effect=process_probe), \
+                 patch.object(sweep, "capture_observation", side_effect=lambda pid, timeout: route_log(current_channel[0])), \
                  patch.object(sweep, "bounded_screenshot", return_value={"status": "not_requested", "file": None}), \
                  patch.object(sweep.time, "monotonic", side_effect=lambda: clock[0]):
                 receipt = sweep.execute(apk, output, digest, capture_screenshots=False,
                                         observe_seconds=15, total_budget=1500,
                                         sleeper=sleep_and_advance, runner=fake_runner)
 
-            self.assertEqual(receipt["harness_status"], "PASS")
-            self.assertEqual(receipt["attempted_channel_count"], 71)
-            self.assertEqual(receipt["measured_channel_count"], 71)
-            self.assertEqual(receipt["not_attempted_channel_count"], 0)
-            self.assertEqual(receipt["environment"]["launcher_qualification_status"], "INCOMPLETE")
-            self.assertEqual(receipt["cold_process_baseline"]["status"], "confirmed_absent")
-            self.assertFalse(receipt["cold_process_baseline"]["browser_profile_data_cleared"])
-            self.assertEqual(receipt["channels"][0]["observation_phase"], "cold_process_launch")
-            self.assertEqual(receipt["channels"][0]["channel_switching"], "first_route_after_cold_process_baseline")
-            self.assertEqual(receipt["channels"][1]["channel_switching"], "app_intent_route_request_only")
-            self.assertEqual(receipt["channels"][1]["observation_phase"], "warm_navigation_same_process")
-            self.assertTrue(all(row["navigation_status"] == "completed" for row in receipt["channels"]))
-            self.assertTrue(all(row["media_time_progression"] == "observed" for row in receipt["channels"]))
-            self.assertTrue(all(row["media_session_activation_after_route"] == "yes" for row in receipt["channels"]))
-            self.assertTrue(all(row["actual_observation_seconds"] == 15.0 for row in receipt["channels"]))
-            self.assertTrue(all(row["remote_navigation"] == "not_tested" for row in receipt["channels"]))
-            self.assertFalse(receipt["test_actions"]["synthetic_remote_input"])
+            self.assertEqual(len(install_calls), 1)
+            ids = [item["id"] for item in catalog["channels"]]
+            routes = {item["id"]: item["catalogRoute"] for item in catalog["channels"]}
+            self.assertEqual(attempted[:3], [routes[id_] for id_ in sweep.CAPTURE_CONTROLS])
+            if mode == "empty":
+                self.assertEqual(len(attempted), 3)
+            else:
+                expected = [*sweep.CAPTURE_CONTROLS, *(id_ for id_ in ids if id_ not in sweep.CAPTURE_CONTROLS)]
+                self.assertEqual(attempted, [routes[id_] for id_ in expected])
+            return receipt
+
+    def test_all_seventy_one_routes_use_one_install_and_have_separate_measured_coverage(self):
+        receipt = self.run_mock_sweep("full")
+        self.assertEqual(receipt["capture_qualification"]["status"], "verified")
+        self.assertEqual(receipt["harness_status"], "PASS")
+        self.assertEqual(receipt["attempted_channel_count"], 71)
+        self.assertEqual(receipt["measured_channel_count"], 71)
+        self.assertEqual(receipt["not_attempted_channel_count"], 0)
+        self.assertEqual(receipt["environment"]["launcher_qualification_status"], "INCOMPLETE")
+        self.assertEqual(receipt["cold_process_baseline"]["status"], "confirmed_absent")
+        self.assertFalse(receipt["cold_process_baseline"]["browser_profile_data_cleared"])
+        self.assertEqual(receipt["channels"][0]["observation_phase"], "cold_process_launch")
+        self.assertEqual(receipt["channels"][0]["channel_switching"], "first_route_after_cold_process_baseline")
+        self.assertEqual(receipt["channels"][1]["channel_switching"], "app_intent_route_request_only")
+        self.assertEqual(receipt["channels"][1]["observation_phase"], "warm_navigation_same_process")
+        self.assertTrue(all(row["navigation_status"] == "completed" for row in receipt["channels"]))
+        self.assertTrue(all(row["media_time_progression"] == "observed" for row in receipt["channels"]))
+        self.assertTrue(all(row["media_session_activation_after_route"] == "yes" for row in receipt["channels"]))
+        self.assertTrue(all(row["actual_observation_seconds"] == 15.0 for row in receipt["channels"]))
+        self.assertTrue(all(row["remote_navigation"] == "not_tested" for row in receipt["channels"]))
+        self.assertFalse(receipt["test_actions"]["synthetic_remote_input"])
+
+    def test_representative_gate_stops_after_three_empty_dumps(self):
+        receipt = self.run_mock_sweep("empty")
+        self.assertEqual(receipt["harness_status"], "INCOMPLETE")
+        self.assertEqual(receipt["failure_stage"], "capture_qualification")
+        self.assertEqual(receipt["attempted_channel_count"], 3)
+        self.assertEqual(receipt["measured_channel_count"], 0)
+        self.assertEqual(receipt["not_attempted_channel_count"], 68)
+        self.assertEqual(set(receipt["capture_qualification"]["results"].values()), {"missing_app_telemetry"})
+        self.assertEqual(receipt["capture_qualification"]["status"], "unverified")
+        self.assertTrue(all(row["route_attempt_observation"] ==
+                            "no_representative_route_with_attributed_application_telemetry"
+                            for row in receipt["channels"][3:]))
+
+    def test_verified_route_start_without_playback_unlocks_remaining_routes(self):
+        receipt = self.run_mock_sweep("partial")
+        self.assertEqual(receipt["capture_qualification"]["results"]["zns-tv"], "verified")
+        self.assertEqual(receipt["capture_qualification"]["status"], "verified")
+        self.assertEqual(receipt["attempted_channel_count"], 71)
+        self.assertEqual(receipt["measured_channel_count"], 69)
+        self.assertEqual(receipt["harness_status"], "INCOMPLETE")
+        self.assertTrue(all(row["media_time_progression"] != "observed" for row in receipt["channels"]))
 
     def test_apk_mismatch_stops_before_environment_or_install(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -356,7 +453,7 @@ class LiveDirectorySweepTests(unittest.TestCase):
             self.assertEqual(receipt["harness_status"], "INCOMPLETE")
             self.assertEqual(receipt["attempted_channel_count"], 1)
             self.assertEqual(receipt["not_attempted_channel_count"], 70)
-            self.assertEqual(navigation_requests, [sweep.load_catalog()["channels"][0]["catalogRoute"]])
+            self.assertEqual(navigation_requests, ["https://kulchaflo.com/channels/telemicro-canal-5/"])
             self.assertEqual(receipt["channel_sweep_duration_seconds"], 1.0)
             self.assertFalse(receipt["overall_observation_budget_exceeded"])
             self.assertEqual(receipt["channels"][0]["observation_window_status"], "short")

@@ -24,7 +24,7 @@ function createSandbox(focusMode) {
   mkdirSync(sourceDir, {recursive: true});
   mkdirSync(join(root, 'app-gv/build/outputs/apk/universal/debug'), {recursive: true});
   mkdirSync(bin, {recursive: true});
-  for (const filename of ['tv-zns-source-feedback.sh', 'tv-emulator-state.py', 'tv-zns-log-snapshot.py', 'tv-screenshot-bound.java']) {
+  for (const filename of ['tv-zns-source-feedback.sh', 'tv-emulator-state.py', 'tv-zns-log-snapshot.py', 'tv_pid_logcat.py', 'tv-screenshot-bound.java']) {
     writeFileSync(join(scriptDir, filename), readFileSync(join(playerLab, 'scripts', filename)));
   }
   writeFileSync(join(sourceDir, 'zns-feedback-outcome.mjs'), readFileSync(join(playerLab, 'src/zns-feedback-outcome.mjs')));
