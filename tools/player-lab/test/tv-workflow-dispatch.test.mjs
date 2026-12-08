@@ -14,6 +14,7 @@ const znsScript = readFileSync(resolve(playerLab, 'scripts/tv-zns-source-feedbac
 const comparisonScript = readFileSync(resolve(playerLab, 'scripts/tv-provider-comparison.sh'), 'utf8');
 const environmentScript = readFileSync(resolve(playerLab, 'scripts/tv-emulator-environment.py'), 'utf8');
 const classifier = readFileSync(resolve(playerLab, 'src/zns-feedback-outcome.mjs'), 'utf8');
+const liveDirectoryDispatcher = readFileSync(resolve(playerLab, 'scripts/tv-cloud-emulator-dispatch.sh'), 'utf8');
 
 function workflowScriptCommand() {
   const lines = workflow.split(/\r?\n/).filter((line) => /^\s+script:/.test(line));
@@ -52,6 +53,13 @@ function createDispatchSandbox() {
     chmodSync(stubPath, 0o755);
   }
 
+  writeFileSync(join(scriptsDir, 'tv-live-directory-sweep.py'), [
+    'import os',
+    'with open(os.environ["TV_ROUTE_LOG"], "a", encoding="utf-8") as stream: stream.write("live-directory\\n")',
+    'with open(os.environ["TV_PROFILE_RECEIPT"], "w", encoding="utf-8") as stream: stream.write("selected_profile=live-directory\\n")',
+    '',
+  ].join('\n'));
+
   return root;
 }
 
@@ -87,7 +95,7 @@ test('the actual workflow script command is one shell invocation and routes each
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s*(pull_request|push|schedule):/m);
 
-  for (const profile of ['qualification', 'zns', 'provider-comparison']) {
+  for (const profile of ['qualification', 'zns', 'provider-comparison', 'live-directory']) {
     const root = createDispatchSandbox();
     try {
       const {result, routeLog, receipt} = runWorkflowCommand(root, profile);
@@ -120,4 +128,16 @@ test('the selected profile is recorded by each production receipt path', () => {
   assert.match(environmentScript, /system-images\/android-36\/{target}\/x86_64/);
   assert.match(classifier, /selected_profile: evidence\.profile === 'zns' \? 'zns' : 'unknown'/);
   assert.match(workflow, /"selected_profile": "zns"/);
+});
+
+test('the whole-directory sweep is one Android TV profile with passive bounded evidence', () => {
+  assert.match(workflow, /- live-directory/);
+  assert.match(workflow, /TV_SYSTEM_IMAGE: \$\{\{ inputs\.system_image \}\}/);
+  assert.match(workflow, /live-directory.*android-tv/s);
+  assert.match(workflow, /TV_DIRECTORY_OBSERVE_SECONDS: '15'/);
+  assert.match(workflow, /TV_DIRECTORY_TOTAL_BUDGET_SECONDS: '1500'/);
+  assert.match(workflow, /inputs\.test_profile == 'live-directory'.*&& 1 \|\| 7/);
+  assert.match(liveDirectoryDispatcher, /--total-budget-seconds/);
+  assert.match(liveDirectoryDispatcher, /--no-screenshots/);
+  assert.match(liveDirectoryDispatcher, /live-directory\)/);
 });
