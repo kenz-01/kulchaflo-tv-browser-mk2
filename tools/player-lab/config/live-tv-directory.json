@@ -1,0 +1,1374 @@
+{
+  "schemaVersion": 1,
+  "snapshotDate": "2026-12-08",
+  "source": {
+    "authority": "Kulcha Flo Live TV directory used by the app",
+    "url": "https://kulchaflo.com/channels/?channel_group=live-tv",
+    "fetchedAt": "2026-12-08",
+    "observedEntryCount": 71,
+    "scope": "entries shown for channel_group=live-tv; the app navigates to the hosted catalog/channel pages rather than bundling this catalog in the APK"
+  },
+  "testPolicy": {
+    "mode": "passive directory sweep",
+    "maximumChannels": 71,
+    "perChannelObservationSeconds": 15,
+    "overallObservationBudgetSeconds": 1500,
+    "automaticRetries": 0,
+    "mutatesPlayerState": false,
+    "dispatchesInput": false,
+    "changesAutoplayMuteVolumeFullscreen": false,
+    "capturesArbitraryStreamUrls": false,
+    "evidenceRetentionDays": 1
+  },
+  "channels": [
+    {
+      "id": "abs-tv-antigua",
+      "name": "ABS TV Antigua",
+      "country": "Antigua and Barbuda",
+      "catalogRoute": "https://kulchaflo.com/channels/abs-tv-antigua/",
+      "runtimeProfile": "tego-abs",
+      "evidenceState": "current-main",
+      "providerNotes": "ABS/Tego Channel 10; scoped autoplay and browser-owned player handling.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "acento-tv",
+      "name": "Acento TV",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/acento-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "YouTube family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "adoram-tv",
+      "name": "Adoram TV",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/adoram-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "HTML5 family proposed in open PR #17; no current-main channel helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "ahora-tv",
+      "name": "Ahora TV",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/ahora-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "YouTube family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "alcarrizos-tv",
+      "name": "Alcarrizos TV",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/alcarrizos-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "aruba-tv-channel-49",
+      "name": "Aruba.TV Channel 49",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/aruba-tv-channel-49/",
+      "runtimeProfile": "novus-49",
+      "evidenceState": "owner-reported-complete",
+      "providerNotes": "Novus shared player, desired channel 49; owner reported the three Telearuba stations completed.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "balchi-tv",
+      "name": "Balchi TV",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/balchi-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16-17",
+      "providerNotes": "Video.js family proposed in open drafts; historical broadcaster HLS request returned 404.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "bizz-tv",
+      "name": "Bizz TV",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/bizz-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16-17",
+      "providerNotes": "Video.js family proposed in open drafts; no current-main channel helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "bonaire-tv",
+      "name": "Bonaire TV",
+      "country": "Bonaire",
+      "catalogRoute": "https://kulchaflo.com/channels/bonaire-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "bonao-tv",
+      "name": "Bonao TV",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/bonao-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Hls.js family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "bonce-tv",
+      "name": "Bonce TV",
+      "country": "Curaçao",
+      "catalogRoute": "https://kulchaflo.com/channels/bonce-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16-17",
+      "providerNotes": "Video.js family proposed in open drafts; historical source was reported unavailable.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "caribbean-gospel-tv",
+      "name": "Caribbean Gospel TV",
+      "country": "Caribbean",
+      "catalogRoute": "https://kulchaflo.com/channels/caribbean-gospel-tv/",
+      "runtimeProfile": "bradmax-cgtv",
+      "evidenceState": "historical-bravia",
+      "providerNotes": "Bradmax browser-first helper; native HLS promotion is disabled due prior TLS/certificate failures.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "caribbean-hot-7-tv",
+      "name": "Caribbean Hot 7 TV",
+      "country": "St Lucia",
+      "catalogRoute": "https://kulchaflo.com/channels/caribbean-hot-7-tv/",
+      "runtimeProfile": "flowplayer-chtv",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Source-scoped Flowplayer handling; preserve publisher controls and browser ownership.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "caribvision",
+      "name": "CaribVision",
+      "country": "Barbados",
+      "catalogRoute": "https://kulchaflo.com/channels/caribvision/",
+      "runtimeProfile": "caribvision",
+      "evidenceState": "historical-bravia",
+      "providerNotes": "Login/session-sensitive browser-first flow; only exact known live source may enter the native fallback path.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cbc-tv8-caribbean-broadcasting-corporation",
+      "name": "CBC TV8 (Caribbean Broadcasting Corporation)",
+      "country": "Barbados",
+      "catalogRoute": "https://kulchaflo.com/channels/cbc-tv8-caribbean-broadcasting-corporation/",
+      "runtimeProfile": "cbc-videojs-exact-hls",
+      "evidenceState": "historical-bravia-source-down",
+      "providerNotes": "Exact official HLS match only; source was reported down in the prior Bravia trial.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cbn-tv",
+      "name": "CBN TV",
+      "country": "British Virgin Islands",
+      "catalogRoute": "https://kulchaflo.com/channels/cbn-tv/",
+      "runtimeProfile": "cbn-wix-player",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Wix/filesusr embedded player; source-specific player assistance and Back return behavior.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cdn-canal-37",
+      "name": "CDN Canal 37",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/cdn-canal-37/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cnc3",
+      "name": "CNC3",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/cnc3/",
+      "runtimeProfile": "dailymotion-cnc3",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Official Dailymotion embed; browser playback, no native promotion of embedded/ad media.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "color-vision-canal-9",
+      "name": "Color Visión Canal 9",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/color-vision-canal-9/",
+      "runtimeProfile": "dailymotion-cvc9",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Scoped Dailymotion watch-page fallback and consent handling; preserve CVC9-only routing.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "compass-tv",
+      "name": "Compass TV",
+      "country": "Cayman Islands",
+      "catalogRoute": "https://kulchaflo.com/channels/compass-tv/",
+      "runtimeProfile": "jwplayer-compass",
+      "evidenceState": "documented-bravia-acceptance",
+      "providerNotes": "JWPlayer v4 helper; documented 10/10 media-start trials and manual audio acceptance. Do not copy its taps to other routes.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cubavision-internacional",
+      "name": "Cubavisión Internacional",
+      "country": "Cuba",
+      "catalogRoute": "https://kulchaflo.com/channels/cubavision-internacional/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "cvm-tv",
+      "name": "CVM TV",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/cvm-tv/",
+      "runtimeProfile": "vimeo-cvm",
+      "evidenceState": "historical-bravia",
+      "providerNotes": "Official Vimeo event route; preserve page/history Back behavior and browser player controls.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "dbs-television",
+      "name": "DBS Television",
+      "country": "St Lucia",
+      "catalogRoute": "https://kulchaflo.com/channels/dbs-television/",
+      "runtimeProfile": "videojs-dbs-exact-hls",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Exact official source/player selector; do not generalize the HLS source rule.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "digital-15",
+      "name": "Digital 15",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/digital-15/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Radiant family proposed in open PR #16; implementation is not on current main.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "energia-tv",
+      "name": "Energia TV",
+      "country": "Bonaire",
+      "catalogRoute": "https://kulchaflo.com/channels/energia-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "YouTube family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "etv-guadeloupe",
+      "name": "ETV Guadeloupe",
+      "country": "Guadeloupe",
+      "catalogRoute": "https://kulchaflo.com/channels/etv-guadeloupe/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Video.js family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "fusion-tv",
+      "name": "Fusion TV",
+      "country": "Martinique",
+      "catalogRoute": "https://kulchaflo.com/channels/fusion-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Video.js family proposed in open PR #16; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "gbn-grenada-broadcasting-network",
+      "name": "GBN (Grenada Broadcasting Network)",
+      "country": "Grenada",
+      "catalogRoute": "https://kulchaflo.com/channels/gbn-grenada-broadcasting-network/",
+      "runtimeProfile": "dailymotion-gbn",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Official Dailymotion embed only; no unsuitable watch-page fallback, no ad-media native promotion.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "hgptv",
+      "name": "HGPTV",
+      "country": "Guyana",
+      "catalogRoute": "https://kulchaflo.com/channels/hgptv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-18",
+      "providerNotes": "Dacast iframe was observed historically; page autoplay was false and playback was not confirmed.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "identite-tele-caraibes",
+      "name": "Identité Télé Caraïbes",
+      "country": "Martinique",
+      "catalogRoute": "https://kulchaflo.com/channels/identite-tele-caraibes/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Pro-fhi/player family proposed in open PR #16; no current-main helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "island-tv",
+      "name": "Island TV",
+      "country": "United States",
+      "catalogRoute": "https://kulchaflo.com/channels/island-tv/",
+      "runtimeProfile": "vimeo-island-tv",
+      "evidenceState": "historical-bravia",
+      "providerNotes": "Two official Vimeo events; active helper isolates the selected event. Do not infer the event from a hidden sibling frame.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "island-tv-plus",
+      "name": "Island TV Plus",
+      "country": "United States",
+      "catalogRoute": "https://kulchaflo.com/channels/island-tv-plus/",
+      "runtimeProfile": "vimeo-island-tv-plus",
+      "evidenceState": "historical-bravia",
+      "providerNotes": "Separate official Vimeo event selection under shared Island TV helper; preserve exact event identity.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "jamaica-travel-channel",
+      "name": "Jamaica Travel Channel",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/jamaica-travel-channel/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "jnn-jamaica-news-network",
+      "name": "JNN (Jamaica News Network)",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/jnn-jamaica-news-network/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "live-99-tv",
+      "name": "Live 99 TV",
+      "country": "Bonaire",
+      "catalogRoute": "https://kulchaflo.com/channels/live-99-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-18",
+      "providerNotes": "Prior source audit identified a separate StreamBrothers official TV destination; no current-main helper.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "madras-fm-tv",
+      "name": "Madras FM TV",
+      "country": "Guadeloupe",
+      "catalogRoute": "https://kulchaflo.com/channels/madras-fm-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Video.js family proposed in open PR #16; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "mtm-tv",
+      "name": "MTM TV",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/mtm-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "research-profile-only",
+      "providerNotes": "Player Lab contains a separate MTM research target, not a current-main TV player helper.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "mtv-guyana",
+      "name": "MTV Guyana",
+      "country": "Guyana",
+      "catalogRoute": "https://kulchaflo.com/channels/mtv-guyana/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "owner-reported-live",
+      "providerNotes": "Owner reported live 1080p playback; historic log did not independently establish current source identity.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "negril-tv",
+      "name": "Negril TV",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/negril-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "nos-isla-tv-channel-23",
+      "name": "Nos Isla TV Channel 23",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/nos-isla-tv-channel-23/",
+      "runtimeProfile": "novus-23",
+      "evidenceState": "owner-reported-complete",
+      "providerNotes": "Novus shared player, desired channel 23; owner reported the three Telearuba stations completed.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "pointe-tv",
+      "name": "Pointe TV",
+      "country": "Antigua and Barbuda",
+      "catalogRoute": "https://kulchaflo.com/channels/pointe-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Vimeo family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "prensa-latina-tv-online",
+      "name": "Prensa Latina TV Online",
+      "country": "Cuba",
+      "catalogRoute": "https://kulchaflo.com/channels/prensa-latina-tv-online/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "YouTube family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "retv",
+      "name": "RETV",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/retv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "rht-radio-haute-tension-tv",
+      "name": "RHT Radio Haute Tension TV",
+      "country": "Guadeloupe",
+      "catalogRoute": "https://kulchaflo.com/channels/rht-radio-haute-tension-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16-17",
+      "providerNotes": "Video.js family proposed in open drafts; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "rtvd",
+      "name": "RTVD",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/rtvd/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Hls.js family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "sankhya-television",
+      "name": "Sankhya Television",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/sankhya-television/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "scorch-tv",
+      "name": "Scorch TV",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/scorch-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "svg-tv",
+      "name": "SVG-TV",
+      "country": "St Vincent and the Grenadines",
+      "catalogRoute": "https://kulchaflo.com/channels/svg-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Cloudflare Stream family proposed in open PR #16; no current-main helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tele-peyi-guyane",
+      "name": "Télé Péyi Guyane",
+      "country": "French Guiana",
+      "catalogRoute": "https://kulchaflo.com/channels/tele-peyi-guyane/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Video.js family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "teleantillas",
+      "name": "Teleantillas",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/teleantillas/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "telearuba-channel-13",
+      "name": "Telearuba Channel 13",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/telearuba-channel-13/",
+      "runtimeProfile": "novus-13",
+      "evidenceState": "owner-reported-complete",
+      "providerNotes": "Novus shared player, desired channel 13; owner reported the three Telearuba stations completed.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "telecentro-canal-13",
+      "name": "Telecentro Canal 13",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/telecentro-canal-13/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Radiant family proposed in open PR #16; implementation is not on current main.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "telemicro-canal-5",
+      "name": "Telemicro Canal 5",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/telemicro-canal-5/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "historical-owner-trial-draft-16",
+      "providerNotes": "Prior owner trial reported working; matching Radiant implementation remains only in open PR #16, not main.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "telemundo-puerto-rico",
+      "name": "Telemundo Puerto Rico",
+      "country": "Puerto Rico",
+      "catalogRoute": "https://kulchaflo.com/channels/telemundo-puerto-rico/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "teleonce",
+      "name": "TeleOnce",
+      "country": "Puerto Rico",
+      "catalogRoute": "https://kulchaflo.com/channels/teleonce/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "JWPlayer family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "telesistema-11",
+      "name": "Telesistema 11",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/telesistema-11/",
+      "runtimeProfile": "dailymotion-telesistema",
+      "evidenceState": "owner-accepted-active-investigation",
+      "providerNotes": "Owner accepted the PR #30 Bravia candidate; preserve its runtime behavior while monitoring the first-interaction/startup edge.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "teleuniverso-canal-29",
+      "name": "Teleuniverso Canal 29",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/teleuniverso-canal-29/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Dailymotion family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "the-islamic-network",
+      "name": "The Islamic Network",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/the-islamic-network/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "ttt-live-official-24-7-stream",
+      "name": "TTT Live",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/ttt-live-official-24-7-stream/",
+      "runtimeProfile": "tego-ttt",
+      "evidenceState": "historical-helper",
+      "providerNotes": "Official Tego channel 1; preserve existing scoped readiness behavior and publisher controls.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tv-direct-13",
+      "name": "TV Direct 13",
+      "country": "Curaçao",
+      "catalogRoute": "https://kulchaflo.com/channels/tv-direct-13/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "JWPlayer family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tv6-ccn-tv6",
+      "name": "TV6 (CCN TV6)",
+      "country": "Trinidad and Tobago",
+      "catalogRoute": "https://kulchaflo.com/channels/tv6-ccn-tv6/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Candidate appears in historical live-gap PR #16; no current-main channel helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tvc",
+      "name": "TVC",
+      "country": "St Kitts and Nevis",
+      "catalogRoute": "https://kulchaflo.com/channels/tvc/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tvcarib",
+      "name": "TVCARiB",
+      "country": "Sint Maarten",
+      "catalogRoute": "https://kulchaflo.com/channels/tvcarib/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "historical-source-observation",
+      "providerNotes": "Homepage is multi-channel; no single stream selection is safe to infer.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "tvj",
+      "name": "TVJ",
+      "country": "Jamaica",
+      "catalogRoute": "https://kulchaflo.com/channels/tvj/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "unclassified",
+      "providerNotes": "No channel-specific current-main profile or prior test record found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "vip-radio-live-tv",
+      "name": "VIP Radio Live TV",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/vip-radio-live-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-18",
+      "providerNotes": "OpenCaster iframe was identified in prior passive research; no current-main playback helper.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "wapa-tv",
+      "name": "WAPA TV",
+      "country": "Puerto Rico",
+      "catalogRoute": "https://kulchaflo.com/channels/wapa-tv/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Historical live-gap PR #16 candidate; no current-main channel helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "wipr",
+      "name": "WIPR",
+      "country": "Puerto Rico",
+      "catalogRoute": "https://kulchaflo.com/channels/wipr/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16",
+      "providerNotes": "Historical live-gap PR #16 candidate; no current-main channel helper found.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "xfm-aruba",
+      "name": "XFM Aruba",
+      "country": "Aruba",
+      "catalogRoute": "https://kulchaflo.com/channels/xfm-aruba/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-16-17",
+      "providerNotes": "Video.js family proposed in open drafts; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "yunavision",
+      "name": "Yunavisión",
+      "country": "Dominican Republic",
+      "catalogRoute": "https://kulchaflo.com/channels/yunavision/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-17",
+      "providerNotes": "Hls.js family proposed in open PR #17; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "ziz-tv-channel-5",
+      "name": "ZIZ TV Channel 5",
+      "country": "St Kitts and Nevis",
+      "catalogRoute": "https://kulchaflo.com/channels/ziz-tv-channel-5/",
+      "runtimeProfile": "none-in-main",
+      "evidenceState": "draft-only",
+      "providerNotes": "Separate open ZIZ PR #4 proposes Hls.js support; not current-main helper evidence.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    },
+    {
+      "id": "zns-tv",
+      "name": "ZNS TV",
+      "country": "Bahamas",
+      "catalogRoute": "https://kulchaflo.com/channels/zns-tv/",
+      "runtimeProfile": "streamcomedia-zns",
+      "evidenceState": "owner-accepted-active-investigation",
+      "providerNotes": "Official StreamcoMedia embed; historical time progression/fullscreen evidence includes muted state. No audible-output claim.",
+      "initialReadiness": {
+        "officialNavigation": "not_tested",
+        "playerDetection": "not_tested",
+        "startup": "not_tested",
+        "mediaProgression": "not_tested",
+        "fullscreen": "not_tested",
+        "transportControls": "not_tested",
+        "remoteNavigation": "not_tested",
+        "channelSwitching": "not_tested"
+      }
+    }
+  ]
+}

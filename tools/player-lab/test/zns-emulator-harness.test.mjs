@@ -24,7 +24,7 @@ function createSandbox(focusMode) {
   mkdirSync(sourceDir, {recursive: true});
   mkdirSync(join(root, 'app-gv/build/outputs/apk/universal/debug'), {recursive: true});
   mkdirSync(bin, {recursive: true});
-  for (const filename of ['tv-zns-source-feedback.sh', 'tv-emulator-state.py', 'tv-zns-log-snapshot.py']) {
+  for (const filename of ['tv-zns-source-feedback.sh', 'tv-emulator-state.py', 'tv-zns-log-snapshot.py', 'tv_pid_logcat.py', 'tv-screenshot-bound.java']) {
     writeFileSync(join(scriptDir, filename), readFileSync(join(playerLab, 'scripts', filename)));
   }
   writeFileSync(join(sourceDir, 'zns-feedback-outcome.mjs'), readFileSync(join(playerLab, 'src/zns-feedback-outcome.mjs')));
@@ -34,7 +34,7 @@ set -eu
 printf '%s\\n' "$*" >> "$TV_ADB_TRACE"
 if [[ "$1" == "wait-for-device" ]]; then exit 0; fi
 if [[ "$1" == "install" ]]; then exit 0; fi
-if [[ "$1" == "pull" ]]; then printf '\\211PNG\\r\\n\\032\\n' > "$3"; exit 0; fi
+if [[ "$1" == "pull" ]]; then cp "$TV_SCREENSHOT_FIXTURE" "$3"; exit 0; fi
 if [[ "$1" == "logcat" ]]; then
   if [[ "$2" == "-c" ]]; then
     exit 0
@@ -46,12 +46,12 @@ if [[ "$1" == "logcat" ]]; then
     printf '%s\\n' '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/'
     printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvNav: page stop tabId=abc success=true url=https://znsbahamas.com/'
     if (( count >= 2 )); then
-      printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-      printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=2 paused=true muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
+      printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+      printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=2 paused=true muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
     else
-      printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-      printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-      printf '%s\\n' '11-14 12:00:00.006 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first ready=0 paused=true muted=true volume=0.0'
+      printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+      printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+      printf '%s\\n' '11-14 12:00:00.006 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first tabId=abc ready=0 paused=true muted=true volume=0.0'
     fi
     exit 0
   fi
@@ -59,12 +59,12 @@ if [[ "$1" == "logcat" ]]; then
   printf '%s\\n' '11-14 12:00:00.001 1234 1234 I KfMkIIGV:GvTabs: tab activated id=abc url=https://znsbahamas.com/ loading=true'
   printf '%s\\n' '11-14 12:00:00.002 1234 1234 I KfMkIIGV:GvNav: page start tabId=abc url=https://znsbahamas.com/'
   printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvNav: page stop tabId=abc success=true url=https://znsbahamas.com/'
-  printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-  printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first ready=0 paused=true muted=true volume=0.0'
-  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first ready=-1 paused=true muted=true volume=-1.0'
-  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
-  printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns media event=loadedmetadata ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
+  printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-watch-attached mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+  printf '%s\\n' '11-14 12:00:00.003 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-frame-load-observed mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-outer-player-first mode=browser-first tabId=abc ready=0 paused=true muted=true volume=0.0'
+  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-helper-active mode=browser-first tabId=abc ready=-1 paused=true muted=true volume=-1.0'
+  printf '%s\\n' '11-14 12:00:00.004 1234 1234 I KfMkIIGV:GvMedia: zns helper phase=zns-embedded-observed mode=browser-first tabId=abc ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
+  printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: zns media event=loadedmetadata tabId=abc ready=4 paused=false muted=true volume=0.25 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true'
   printf '%s\\n' '11-14 12:00:00.006 1234 1234 I KfMkIIGV:GvMedia: zns autoplay permission type=inaudible requested=other decision=allow'
   printf '%s\\n' '11-14 12:00:00.005 1234 1234 I KfMkIIGV:GvMedia: private token=must-not-enter-receipt'
   exit 0
@@ -120,6 +120,7 @@ exit 0
 
 function runHarness(focusMode, recoveryMode = 'no') {
   const sandbox = createSandbox(focusMode);
+  const screenshotFixture = join(playerLab, 'test/fixtures/provider-comparison-47868224688/evidence/16083241286/google-tv/neutral/initial.png');
   const summary = join(sandbox.root, 'step-summary.md');
   const trace = join(sandbox.root, 'adb-trace.txt');
   const runnerTemp = join(sandbox.root, 'runner-temp');
@@ -136,6 +137,7 @@ function runHarness(focusMode, recoveryMode = 'no') {
       TV_FOCUS_MODE: focusMode,
       TV_FAKE_RECOVERY: recoveryMode,
       TV_AM_START_COUNT: join(sandbox.root, 'activity-start-count.txt'),
+      TV_SCREENSHOT_FIXTURE: screenshotFixture,
     },
   });
   const snapshot = spawnSync('python3', [join(sandbox.root, 'tools/player-lab/scripts/tv-zns-log-snapshot.py'), 'capture'], {
@@ -207,7 +209,7 @@ test('failure captures an early frame, bounded state, failure frame, and safe su
 
   assert.ok(traceText.indexOf('shell screencap -p /sdcard/kf-zns-after-launch.png')
     < traceText.indexOf('shell dumpsys activity activities'), 'launch screenshot must precede first focus assertion');
-  assert.match(traceText, /logcat -d --pid 1234/);
+  assert.match(traceText, /logcat -d -v epoch --pid 1234/);
   assert.match(traceText, /shell screencap -p \/sdcard\/kf-zns-after-failure\.png/);
   assert.match(traceText, /shell screencap -p \/sdcard\/kf-zns-attempt-1-before\.png/);
   assert.match(summaryText, /Classification: `INCONCLUSIVE`/);

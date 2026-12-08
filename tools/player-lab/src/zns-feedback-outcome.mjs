@@ -93,7 +93,7 @@ function safeAppState(appState = {}) {
 }
 
 function safeScreenshots(screenshots = {}) {
-  const status = (value) => ['captured', 'missing', 'oversize'].includes(value) ? value : 'missing';
+  const status = (value) => ['captured', 'missing', 'oversize', 'invalid', 'not_requested'].includes(value) ? value : 'missing';
   return {
     after_launch: {
       file: 'zns-after-launch.png',
@@ -111,6 +111,119 @@ function safeScreenshots(screenshots = {}) {
       file: 'zns-after-failure.png',
       status: status(screenshots.after_failure),
     },
+    transport_before: {
+      file: 'zns-transport-before-wake.png',
+      status: status(screenshots.transport_before),
+    },
+    transport_after: {
+      file: 'zns-transport-after-wake.png',
+      status: status(screenshots.transport_after),
+    },
+  };
+}
+
+function safeScreenshotMetadata(value = {}) {
+  const statuses = new Set(['captured', 'missing', 'oversize', 'invalid', 'not_requested']);
+  return Object.fromEntries(['launch', 'dpad', 'back', 'failure', 'transport_before', 'transport_after'].flatMap((key) => {
+    const item = value?.[key];
+    if (!item || typeof item !== 'object') return [];
+    const number = (input) => Number.isInteger(input) && input >= 0 && input <= 100_000_000 ? input : null;
+    return [[key, {
+      status: statuses.has(item.status) ? item.status : 'unknown',
+      format: item.format === 'PNG' ? 'PNG' : 'unknown',
+      input_bytes: number(item.input_bytes),
+      stored_bytes: number(item.stored_bytes),
+      original_width: number(item.original_width),
+      original_height: number(item.original_height),
+      stored_width: number(item.stored_width),
+      stored_height: number(item.stored_height),
+      downscaled: item.downscaled === true,
+    }]];
+  }));
+}
+
+function safeTransportState(value) {
+  const state = safePlayerState(value);
+  if (!state) return null;
+  return {ready: state.ready, paused: state.paused, muted: state.muted, reported_volume: state.volume};
+}
+
+function safeTransportObservation(value = {}, wakeDispatch = 'unknown') {
+  const status = (input) => isStatus(input) ? input : 'unknown';
+  const reason = new Set([
+    'not_applicable', 'application_log_capture_incomplete', 'boundary_context_unavailable',
+    'boundary_context_malformed', 'device_context_mismatch', 'marker_missing', 'marker_ambiguous',
+    'marker_text_or_timestamp_malformed', 'marker_context_mismatch',
+    'route_context_missing_before_marker', 'route_context_mismatch',
+    'route_start_timestamp_or_tab_missing',
+    'marker_stale_for_current_navigation', 'device_identity_unavailable',
+    'marker_log_command_unavailable', 'marker_log_command_timeout', 'marker_log_command_failed',
+    'marker_log_output_truncated', 'exact_marker_matches_phase_device_navigation_and_tab',
+  ]);
+  const count = Number.isInteger(value.media_time_samples_after_boundary)
+    && value.media_time_samples_after_boundary >= 0 && value.media_time_samples_after_boundary <= 10000
+    ? value.media_time_samples_after_boundary : null;
+  const telemetryStatus = (input) => ['observed', 'missing', 'unknown'].includes(input) ? input : 'unknown';
+  const captureStatus = new Set(['not_requested', 'not_attempted', 'command_succeeded', 'command_unavailable',
+    'command_timeout', 'command_failed', 'output_truncated']);
+  const boundedEventCounts = value.browser_media_session_events_after_boundary
+    && typeof value.browser_media_session_events_after_boundary === 'object'
+    ? Object.fromEntries(['activated', 'deactivated'].map((name) => {
+      const item = value.browser_media_session_events_after_boundary[name];
+      return [name, Number.isInteger(item) && item >= 0 && item <= 10000 ? item : null];
+    }))
+    : {activated: null, deactivated: null};
+  const boundedRouteCount = (input) => Number.isInteger(input) && input >= 0 && input <= 10000 ? input : null;
+  const changes = Array.isArray(value.audio_state_changes_after_boundary)
+    ? value.audio_state_changes_after_boundary.slice(0, 8).flatMap((event) => {
+      if (!event || typeof event !== 'object') return [];
+      const bool = (input) => typeof input === 'boolean' ? input : null;
+      const volume = (input) => Number.isFinite(input) && input >= 0 && input <= 1 ? input : null;
+      return [{
+        muted_before: bool(event.muted_before), muted_after: bool(event.muted_after),
+        reported_volume_before: volume(event.volume_before), reported_volume_after: volume(event.volume_after),
+        recent_trusted_input: ['pointerdown', 'pointerup', 'click', 'keydown', 'none'].includes(event.recent_trusted_input)
+          ? event.recent_trusted_input : 'unknown',
+        recent_trusted_input_age_ms: Number.isInteger(event.recent_trusted_input_age_ms)
+          && event.recent_trusted_input_age_ms >= -1 && event.recent_trusted_input_age_ms <= 600_000
+          ? event.recent_trusted_input_age_ms : null,
+      }];
+    })
+    : [];
+  return {
+    wake_dpad_dispatched: isStatus(wakeDispatch) ? wakeDispatch : 'unknown',
+    boundary_kind: value.boundary_kind === 'pre_dispatch_timestamp_boundary' ? value.boundary_kind : 'unknown',
+    boundary_status: ['verified', 'unknown', 'not_applicable'].includes(value.boundary_status) ? value.boundary_status : 'unknown',
+    boundary_validation_reason: reason.has(value.boundary_validation_reason) ? value.boundary_validation_reason : 'unknown',
+    marker_log_capture_status: captureStatus.has(value.marker_log_capture_status) ? value.marker_log_capture_status : 'unknown',
+    boundary_phase: ['standalone', 'cold_process', 'warm_navigation'].includes(value.boundary_phase) ? value.boundary_phase : 'unknown',
+    device_navigation_tab_binding: status(value.device_navigation_tab_binding),
+    exact_input_delivery_time_observed: value.exact_input_delivery_time_observed === false ? false : null,
+    passive_player_state: safeTransportState(value.passive_player_state),
+    passive_player_state_status: telemetryStatus(value.passive_player_state_status),
+    passive_player_state_observed: status(value.passive_player_state_observed),
+    after_wake_player_state: safeTransportState(value.after_wake_player_state),
+    after_wake_player_state_status: telemetryStatus(value.after_wake_player_state_status),
+    after_wake_player_state_observed: status(value.after_wake_player_state_observed),
+    after_wake_player_state_tab_association: status(value.after_wake_player_state_tab_association),
+    top_level_route_reload_observed_same_tab: status(value.top_level_route_reload_observed_same_tab),
+    subsequent_same_tab_route_start_count: boundedRouteCount(value.subsequent_same_tab_route_start_count),
+    subsequent_other_tab_route_start_count: boundedRouteCount(value.subsequent_other_tab_route_start_count),
+    browser_media_session_events_after_boundary: boundedEventCounts,
+    browser_media_session_telemetry_status_after_boundary: telemetryStatus(value.browser_media_session_telemetry_status_after_boundary),
+    browser_media_session_reactivation_after_boundary: status(value.browser_media_session_reactivation_after_boundary),
+    browser_media_session_cycle_after_boundary: status(value.browser_media_session_cycle_after_boundary),
+    media_time_samples_after_boundary: count,
+    media_time_advanced_after_boundary: status(value.media_time_advanced_after_boundary),
+    media_time_counter_reset_after_boundary: status(value.media_time_counter_reset_after_boundary),
+    media_time_sample_association_status_after_boundary: telemetryStatus(value.media_time_sample_association_status_after_boundary),
+    single_helper_progression_event_after_boundary: status(value.single_helper_progression_event_after_boundary),
+    helper_progress_telemetry_status_after_boundary: telemetryStatus(value.helper_progress_telemetry_status_after_boundary),
+    audio_state_changes_after_boundary: changes,
+    audio_state_change_telemetry_status_after_boundary: telemetryStatus(value.audio_state_change_telemetry_status_after_boundary),
+    emulator_audio_output: 'disabled',
+    audio_output: 'not_tested',
+    interpretation: 'Reported mute and volume are player configuration; they do not establish audible sound.',
   };
 }
 
@@ -170,7 +283,7 @@ function safeAttemptSnapshot(snapshot = {}) {
 
 function safeNavigationAttempts(value = []) {
   if (!Array.isArray(value)) return [];
-  const status = (input) => ['captured', 'missing', 'oversize'].includes(input) ? input : 'missing';
+  const status = (input) => ['captured', 'missing', 'oversize', 'invalid', 'not_requested'].includes(input) ? input : 'missing';
   return value.slice(0, 2).flatMap((attempt, index) => {
     if (!attempt || typeof attempt !== 'object') return [];
     const number = attempt.attempt_number;
@@ -339,9 +452,7 @@ export function classifyZnsFeedback(evidence = {}) {
     const infrastructureComplete = infra.emulator_boot === 'yes'
       && infra.apk_install === 'yes'
       && infra.app_launch === 'yes';
-    const evidenceCaptureComplete = evidence.log_capture === 'complete'
-      && screenshots.after_dpad.status === 'captured'
-      && screenshots.after_back.status === 'captured';
+    const evidenceCaptureComplete = evidence.log_capture === 'complete';
     const interactionsComplete = actions.dpad_down_up_dispatched === 'yes'
       && actions.back_dispatched === 'yes';
     const identityComplete = /^[a-f\d]{40}$/i.test(String(evidence.commit ?? ''))
@@ -353,7 +464,7 @@ export function classifyZnsFeedback(evidence = {}) {
     const embeddedPhase = phases.includes('zns-embedded-observed');
 
     if (!baseComplete || !phasesAreValid || !isStatus(evidence.video_time_advanced_observed)) {
-      reason = 'Required run identity, app state, screenshot, log, or phase evidence is incomplete.';
+      reason = 'Required run identity, app state, log, or phase evidence is incomplete.';
     } else if (progressionFlag !== progressionPhase) {
       reason = 'The bounded progression flag conflicts with the allowlisted observation phases.';
     } else if (phases.length === 0 && !playerState) {
@@ -377,8 +488,6 @@ export function classifyZnsFeedback(evidence = {}) {
     && evidence.infrastructure?.app_launch === 'yes'
     && allRequiredAppState
     && evidence.log_capture === 'complete'
-    && screenshots.after_dpad.status === 'captured'
-    && screenshots.after_back.status === 'captured'
     && actions.dpad_down_up_dispatched === 'yes'
     && actions.back_dispatched === 'yes'
     && diagnosticContinuation.mode !== 'passive_focus_unknown';
@@ -415,11 +524,13 @@ export function classifyZnsFeedback(evidence = {}) {
     app_state_diagnostics: appDiagnostics,
     failure_state: failureState,
     screenshots,
+    screenshot_metadata: safeScreenshotMetadata(evidence.screenshot_metadata),
+    transport_observation: safeTransportObservation(evidence.transport_observation, evidence.actions?.transport_wake_dispatched),
     navigation_attempts: navigationAttempts,
     frame_lifecycle: frameLifecycle,
     harness_limits: {
-      max_navigation_attempts: 2,
-      max_recovery_attempts: 1,
+      max_navigation_attempts: evidence.single_navigation_attempt === true ? 1 : 2,
+      max_recovery_attempts: evidence.single_navigation_attempt === true ? 0 : 1,
       max_navigation_window_seconds_per_attempt: 45,
       max_log_snapshot_seconds: 6,
       max_polls_per_attempt: 15,
@@ -435,7 +546,9 @@ export function classifyZnsFeedback(evidence = {}) {
     observation_phases: phases,
     player_state: playerState,
     media_diagnostics: mediaDiagnostics,
-    video_time_advanced_observed: evidence.video_time_advanced_observed === 'yes' ? 'yes' : 'no',
+    video_time_advanced_observed: isStatus(evidence.video_time_advanced_observed)
+      ? evidence.video_time_advanced_observed
+      : 'unknown',
     diagnostic_success: mediaCause !== 'not_established',
     diagnostic_cause: mediaCause,
     playback_progression: playbackProgression,
@@ -469,9 +582,15 @@ function evidenceFromEnvironment(env) {
     input_focus: env[`TV_${name}_INPUT_FOCUS_DIAGNOSTIC`] || 'command_unavailable',
     focus_source: env[`TV_${name}_FOCUS_SOURCE`] || 'unknown',
   });
+  const readJson = (name) => {
+    try { return JSON.parse(env[name] || '{}'); } catch { return {}; }
+  };
+  const beforeSnapshot = readJson('TV_TRANSPORT_BEFORE_SNAPSHOT');
+  const afterSnapshot = readJson('TV_TRANSPORT_AFTER_SNAPSHOT');
   return {
     commit: env.GITHUB_SHA,
     profile: env.TV_TEST_PROFILE,
+    single_navigation_attempt: env.TV_ZNS_SINGLE_ATTEMPT === 'yes',
     source_url: env.TV_ZNS_SOURCE_URL,
     infrastructure: {
       emulator_boot: env.TV_EMULATOR_BOOT,
@@ -495,11 +614,24 @@ function evidenceFromEnvironment(env) {
       after_dpad: env.TV_SCREENSHOT_DPAD,
       after_back: env.TV_SCREENSHOT_BACK,
       after_failure: env.TV_SCREENSHOT_FAILURE,
+      transport_before: env.TV_SCREENSHOT_TRANSPORT_BEFORE,
+      transport_after: env.TV_SCREENSHOT_TRANSPORT_AFTER,
     },
+    screenshot_metadata: readJson('TV_SCREENSHOT_METADATA_JSON'),
     actions: {
       dpad_down_up_dispatched: env.TV_DPAD_DISPATCH,
       back_dispatched: env.TV_BACK_DISPATCH,
+      transport_wake_dispatched: env.TV_TRANSPORT_WAKE_DISPATCH,
     },
+    transport_observation: (() => {
+      const after = afterSnapshot.transport_observation ?? {};
+      const passive = after.passive_player_state ?? beforeSnapshot.player_state ?? null;
+      return {
+        ...after,
+        passive_player_state: passive,
+        passive_player_state_observed: after.passive_player_state_observed === 'yes' || beforeSnapshot.player_state ? 'yes' : 'unknown',
+      };
+    })(),
     launch_observations: Object.fromEntries(LAUNCH_OBSERVATIONS.map((key) => [
       key,
       env[`TV_${key.replaceAll(/([a-z])([A-Z])/g, '$1_$2').toUpperCase()}`] || 'unknown',

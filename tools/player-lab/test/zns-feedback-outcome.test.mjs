@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {classifyZnsFeedback} from '../src/zns-feedback-outcome.mjs';
+
+const preservedComparison = resolve(process.cwd(), 'test/fixtures/provider-comparison-47868224688/evidence/16083241286');
 
 const allAppState = (status = 'yes') => Object.fromEntries(
   ['after_launch', 'after_dpad', 'after_back'].map((checkpoint) => [checkpoint, {
@@ -69,6 +73,31 @@ test('classifies a complete run with no ZNS observation separately from a player
   assert.equal(noProgress.diagnostic_cause, 'not_established');
   assert.equal(noProgress.playback_progression, 'no');
   assert.equal(noProgress.device_acceptance, 'not_tested');
+});
+
+test('incomplete ZNS logs preserve unknown progression instead of converting it to no', () => {
+  const receipt = classifyZnsFeedback(completeEvidence({
+    log_capture: 'truncated',
+    observation_phases: ['zns-outer-player-first', 'zns-embedded-observed'],
+    player_state: {ready: '4', paused: 'false', muted: 'true', volume: '0.35'},
+    video_time_advanced_observed: 'unknown',
+  }));
+  assert.equal(receipt.classification, 'INCONCLUSIVE');
+  assert.equal(receipt.virtual_harness_status, 'FAIL');
+  assert.equal(receipt.video_time_advanced_observed, 'unknown');
+  assert.equal(receipt.playback_progression, 'unknown');
+});
+
+test('the comparison profile reports exactly one navigation and no recovery retry', () => {
+  const receipt = classifyZnsFeedback(completeEvidence({
+    single_navigation_attempt: true,
+    observation_phases: ['zns-outer-player-first', 'zns-embedded-observed'],
+    player_state: {ready: '3', paused: 'true', muted: 'true', volume: '1.0'},
+  }));
+  assert.equal(receipt.harness_limits.max_navigation_attempts, 1);
+  assert.equal(receipt.harness_limits.max_recovery_attempts, 0);
+  assert.equal(receipt.classification, 'PLAYER_OBSERVED_NO_PROGRESS');
+  assert.equal(receipt.moving_picture_verified, false);
 });
 
 test('records bounded attempt comparisons and reports only allowlisted lifecycle and media causes', () => {
@@ -181,13 +210,18 @@ test('foreground app launch does not imply GeckoView readiness or ZNS navigation
   assert.equal(receipt.source.observed, false);
 });
 
-test('classifies missing or contradictory evidence as inconclusive, never as progression', () => {
+test('missing screenshots stay supplementary when independent app and log measurements are complete', () => {
   const screenshotMissing = classifyZnsFeedback(completeEvidence({
     screenshots: {after_dpad: 'captured', after_back: 'missing'},
     observation_phases: ['zns-embedded-observed', 'zns-video-time-advanced'],
     player_state: {ready: '4', paused: 'false', muted: 'false', volume: '1'},
     video_time_advanced_observed: 'yes',
   }));
+  assert.equal(screenshotMissing.classification, 'PROGRESSION_OBSERVED');
+  assert.equal(screenshotMissing.harness_completed, true);
+  assert.equal(screenshotMissing.screenshots.after_back.status, 'missing');
+  assert.equal(screenshotMissing.moving_picture_verified, false);
+
   const outerOnly = classifyZnsFeedback(completeEvidence({
     observation_phases: ['zns-outer-player-first'],
   }));
@@ -203,9 +237,95 @@ test('classifies missing or contradictory evidence as inconclusive, never as pro
     actions: {dpad_down_up_dispatched: 'yes'},
   }));
 
-  for (const receipt of [screenshotMissing, outerOnly, phaseConflict, missingPlayerState, missingActionEvidence]) {
+  for (const receipt of [outerOnly, phaseConflict, missingPlayerState, missingActionEvidence]) {
     assert.equal(receipt.classification, 'INCONCLUSIVE');
     assert.equal(receipt.moving_picture_verified, false);
+  }
+});
+
+test('transport receipt separates mute and configured volume from audible output', () => {
+  const receipt = classifyZnsFeedback(completeEvidence({
+    observation_phases: ['zns-embedded-observed'],
+    player_state: {ready: '4', paused: 'false', muted: 'true', volume: '1'},
+    transport_observation: {
+      wake_dpad_dispatched: 'yes',
+      boundary_kind: 'pre_dispatch_timestamp_boundary',
+      boundary_status: 'verified',
+      boundary_validation_reason: 'exact_marker_matches_phase_device_navigation_and_tab',
+      marker_log_capture_status: 'command_succeeded',
+      boundary_phase: 'cold_process',
+      device_navigation_tab_binding: 'verified',
+      exact_input_delivery_time_observed: false,
+      passive_player_state: {ready: 4, paused: false, muted: true, volume: 1},
+      passive_player_state_observed: 'yes',
+      passive_player_state_status: 'observed',
+      after_wake_player_state: {ready: 4, paused: false, muted: false, volume: 0.75},
+      after_wake_player_state_observed: 'yes',
+      after_wake_player_state_status: 'observed',
+      after_wake_player_state_tab_association: 'yes',
+      top_level_route_reload_observed_same_tab: 'no',
+      browser_media_session_events_after_boundary: {activated: 1, deactivated: 1},
+      browser_media_session_telemetry_status_after_boundary: 'observed',
+      browser_media_session_reactivation_after_boundary: 'yes',
+      browser_media_session_cycle_after_boundary: 'yes',
+      media_time_samples_after_boundary: 3,
+      media_time_advanced_after_boundary: 'yes',
+      media_time_sample_association_status_after_boundary: 'observed',
+      helper_progress_telemetry_status_after_boundary: 'observed',
+      audio_state_change_telemetry_status_after_boundary: 'missing',
+      emulator_audio_output: 'disabled',
+      audio_output: 'not_tested',
+    },
+  }));
+
+  assert.equal(receipt.transport_observation.passive_player_state.muted, true);
+  assert.equal(receipt.transport_observation.passive_player_state.reported_volume, 1);
+  assert.equal(receipt.transport_observation.after_wake_player_state.muted, false);
+  assert.equal(receipt.transport_observation.after_wake_player_state.reported_volume, 0.75);
+  assert.equal(receipt.transport_observation.after_wake_player_state_tab_association, 'yes');
+  assert.equal(receipt.transport_observation.marker_log_capture_status, 'command_succeeded');
+  assert.deepEqual(receipt.transport_observation.browser_media_session_events_after_boundary,
+    {activated: 1, deactivated: 1});
+  assert.equal(receipt.transport_observation.top_level_route_reload_observed_same_tab, 'no');
+  assert.equal(receipt.transport_observation.helper_progress_telemetry_status_after_boundary, 'observed');
+  assert.equal(receipt.transport_observation.audio_state_change_telemetry_status_after_boundary, 'missing');
+  assert.equal(receipt.transport_observation.emulator_audio_output, 'disabled');
+  assert.equal(receipt.transport_observation.audio_output, 'not_tested');
+  assert.equal(receipt.audio_output_verified, false);
+  assert.doesNotMatch(JSON.stringify(receipt), /"audio_output_verified":true|"moving_picture_verified":true/);
+});
+
+test('preserved API 36 receipts retain time progression but do not claim picture or sound', () => {
+  for (const relative of [
+    'zns/cold_process/zns-diagnostic-receipt.json',
+    'zns/warm_navigation/zns-diagnostic-receipt.json',
+    'google-tv/zns/cold_process/zns-diagnostic-receipt.json',
+    'google-tv/zns/warm_navigation/zns-diagnostic-receipt.json',
+  ]) {
+    const prior = JSON.parse(readFileSync(resolve(preservedComparison, relative), 'utf8'));
+    const receipt = classifyZnsFeedback(completeEvidence({
+      commit: prior.commit,
+      source_url: prior.source.url,
+      infrastructure: prior.infrastructure,
+      app_state: prior.app_state,
+      screenshots: Object.fromEntries(Object.entries(prior.screenshots).map(([name, item]) => [name, item.status])),
+      actions: prior.actions,
+      launch_observations: prior.launch_observations,
+      log_capture: prior.log_capture,
+      observation_phases: prior.observation_phases,
+      player_state: prior.player_state,
+      media_diagnostics: prior.media_diagnostics,
+      video_time_advanced_observed: prior.video_time_advanced_observed,
+    }));
+    assert.equal(receipt.classification, 'PROGRESSION_OBSERVED', relative);
+    assert.equal(receipt.harness_completed, true, relative);
+    assert.equal(receipt.player_state.paused, true, relative);
+    assert.equal(receipt.player_state.muted, false, relative);
+    assert.equal(receipt.player_state.volume, 1, relative);
+    assert.equal(receipt.media_diagnostics.rendered, 'no', relative);
+    assert.equal(receipt.moving_picture_verified, false, relative);
+    assert.equal(receipt.audio_output_verified, false, relative);
+    assert.equal(receipt.device_acceptance, 'not_tested', relative);
   }
 });
 

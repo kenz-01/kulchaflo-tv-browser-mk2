@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/*.mjs && node --check fixtures/*.mjs && node --check test/*.mjs && npm test",
+    "check": "node --check src/*.mjs && node --check fixtures/*.mjs && node --check test/*.mjs && npm test && python3 -m unittest discover -s test -p 'test_*.py'",
     "browser:check": "node src/browser-runtime.mjs --check",
     "profile": "node src/cli.mjs",
     "fixture": "node fixtures/server.mjs",
@@ -22,7 +22,8 @@
     "derive-target-observations": "node src/derive-target-observations-cli.mjs",
     "prepare-policy-review": "node src/prepare-policy-review-cli.mjs",
     "generate-policy-diff": "node src/generate-policy-diff-cli.mjs",
-    "prepare-policy-application": "node src/prepare-policy-application-cli.mjs"
+    "prepare-policy-application": "node src/prepare-policy-application-cli.mjs",
+    "report:live-directory": "node src/live-tv-directory-report.mjs"
   },
   "devDependencies": {
     "playwright": "1.61.1"

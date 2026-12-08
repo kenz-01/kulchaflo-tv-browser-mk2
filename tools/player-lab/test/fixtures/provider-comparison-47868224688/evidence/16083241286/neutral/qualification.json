@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "receipt_finalized": true,
+  "commit": "d897cb2a3c0324aee880cd0f7277a00058be2c0d",
+  "selected_profile": "qualification",
+  "virtual_harness_status": "PASS",
+  "failure_stage": "final_checks",
+  "infrastructure": {
+    "android_tv_boot": "yes",
+    "abi_x86_64": "yes",
+    "leanback_feature": "yes",
+    "apk_install": "yes",
+    "app_launch": "confirmed"
+  },
+  "neutral_route": {
+    "route": "https://example.com/",
+    "navigation_status": "completed",
+    "navigation_log_capture": "complete"
+  },
+  "app_state": {
+    "after_launch": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    },
+    "launch_readiness": {
+      "polls_used": 1,
+      "poll_limit": 3,
+      "poll_interval_seconds": 2,
+      "capture_timeout_seconds": 15,
+      "max_wait_seconds": 49
+    },
+    "after_dpad": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    },
+    "after_back": {
+      "process": "yes",
+      "activity_foreground": "yes",
+      "window_focus": "yes"
+    }
+  },
+  "actions": {
+    "dpad_down_up_dispatched": "yes",
+    "back_dispatched": "yes"
+  },
+  "screenshots": {
+    "initial": "captured",
+    "after_dpad": "captured",
+    "after_back": "captured"
+  },
+  "playback_progression": "not_tested",
+  "audio_output": "not_tested",
+  "physical_bravia_acceptance": "not_tested",
+  "failure_observation": "none"
+}

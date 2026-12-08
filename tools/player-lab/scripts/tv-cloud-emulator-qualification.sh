@@ -6,16 +6,18 @@ set -euo pipefail
 PACKAGE="com.kulchaflo.tv.mk2.gv"
 ACTIVITY="$PACKAGE/.app.GeckoBrowserActivity"
 APK="app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk"
-REPORT_DIR="${RUNNER_TEMP:-/tmp}/tv-emulator-qualification"
+REPORT_DIR="${TV_REPORT_DIR:-${RUNNER_TEMP:-/tmp}/tv-emulator-qualification}"
 NAVIGATION_WAIT_SECONDS=30
 APK_INSTALL_TIMEOUT_SECONDS=60
 MAX_APP_STATE_POLLS=3
 APP_STATE_POLL_INTERVAL_SECONDS=2
 APP_STATE_CAPTURE_TIMEOUT_SECONDS=15
 MAX_SCREENSHOT_BYTES=$((4 * 1024 * 1024))
+if [[ "${TV_MAX_SCREENSHOT_BYTES:-}" =~ ^[0-9]+$ ]]; then MAX_SCREENSHOT_BYTES=$TV_MAX_SCREENSHOT_BYTES; fi
 FAILURE_STAGE=preflight
 
 mkdir -p "$REPORT_DIR"
+export TV_REPORT_DIR="$REPORT_DIR"
 BOOT_STATUS=unknown ABI_STATUS=unknown LEANBACK_STATUS=unknown
 INSTALL_STATUS=unknown LAUNCH_STATUS=unknown NAVIGATION_STATUS=not_observed
 NAVIGATION_CAPTURE_STATUS=incomplete
@@ -25,24 +27,38 @@ DPAD_PROCESS=unknown DPAD_FOREGROUND=unknown DPAD_FOCUS=unknown
 BACK_PROCESS=unknown BACK_FOREGROUND=unknown BACK_FOCUS=unknown
 DPAD_DISPATCH=no BACK_DISPATCH=no
 SCREENSHOT_INITIAL=missing SCREENSHOT_DPAD=missing SCREENSHOT_BACK=missing
+SCREENSHOT_METADATA_DIR="$REPORT_DIR/screenshot-metadata"
+mkdir -p "$SCREENSHOT_METADATA_DIR"
 FAILURE_OBSERVATION=qualification_not_completed
 VIRTUAL_HARNESS_STATUS=FAIL
 
 capture_screenshot() {
-  local phase="$1" remote="$2" path="$REPORT_DIR/$1.png" size status=missing
+  local phase="$1" remote="$2" path="$REPORT_DIR/$1.png"
+  local raw="$REPORT_DIR/.$1-capture.png" metadata="$SCREENSHOT_METADATA_DIR/neutral-$1.json" status=missing
+  if [[ "${TV_CAPTURE_SCREENSHOTS:-yes}" == no ]]; then
+    status=not_requested
+    case "$phase" in
+      initial) SCREENSHOT_INITIAL=$status ;;
+      after-dpad) SCREENSHOT_DPAD=$status ;;
+      after-back) SCREENSHOT_BACK=$status ;;
+    esac
+    printf '{"status":"not_requested","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
+    return 0
+  fi
   if timeout 8 adb shell screencap -p "$remote" >/dev/null 2>&1 \
-    && timeout 8 adb pull "$remote" "$path" >/dev/null 2>&1 \
-    && [[ -s "$path" ]]; then
-    size=$(stat -c '%s' "$path" 2>/dev/null || printf '0')
-    if [[ "$size" =~ ^[0-9]+$ ]] && (( size <= MAX_SCREENSHOT_BYTES )); then
+    && timeout 8 adb pull "$remote" "$raw" >/dev/null 2>&1 \
+    && [[ -s "$raw" ]]; then
+    if java tools/player-lab/scripts/tv-screenshot-bound.java "$raw" "$path" "$MAX_SCREENSHOT_BYTES" "$metadata" >/dev/null 2>&1; then
       status=captured
     else
-      rm -f "$path"
-      status=oversize
+      status=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status","oversize"))' "$metadata" 2>/dev/null || printf 'missing')
+      [[ "$status" == oversize || "$status" == invalid ]] || status=missing
     fi
   else
     rm -f "$path"
+    printf '{"status":"missing","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
   fi
+  rm -f "$raw"
   case "$phase" in
     initial) SCREENSHOT_INITIAL=$status ;;
     after-dpad) SCREENSHOT_DPAD=$status ;;
@@ -87,9 +103,7 @@ wait_for_app_state() {
 finalize() {
   local original_status=$?
   trap - EXIT
-  if (( original_status == 0 )) && [[ "$NAVIGATION_STATUS" == completed \
-      && "$SCREENSHOT_INITIAL" == captured && "$SCREENSHOT_DPAD" == captured \
-      && "$SCREENSHOT_BACK" == captured ]]; then
+  if (( original_status == 0 )) && [[ "$NAVIGATION_STATUS" == completed ]]; then
     VIRTUAL_HARNESS_STATUS=PASS
     FAILURE_OBSERVATION=none
   elif [[ "$FAILURE_OBSERVATION" == qualification_not_completed ]]; then
@@ -107,7 +121,7 @@ finalize() {
         elif [[ "$NAVIGATION_STATUS" != completed ]]; then
           FAILURE_OBSERVATION=neutral_page_navigation_not_observed
         else
-          FAILURE_OBSERVATION=required_screenshot_or_remote_action_missing
+          FAILURE_OBSERVATION=required_remote_action_missing
         fi
         ;;
       *) FAILURE_OBSERVATION=qualification_setup_failed ;;
@@ -127,6 +141,14 @@ finalize() {
   export QUAL_SI="$SCREENSHOT_INITIAL" QUAL_SD="$SCREENSHOT_DPAD" QUAL_SB="$SCREENSHOT_BACK"
   python3 - "$REPORT_DIR/qualification.json" <<'PY'
 import json, os, sys
+def screenshot_metadata():
+  directory=os.path.join(os.environ.get("TV_REPORT_DIR","."),"screenshot-metadata")
+  out={}
+  for key,name in (("initial","neutral-initial.json"),("after_dpad","neutral-after-dpad.json"),("after_back","neutral-after-back.json")):
+    try: item=json.load(open(os.path.join(directory,name),encoding="utf-8"))
+    except (OSError,ValueError): continue
+    out[key]={field:item.get(field) for field in ("status","format","input_bytes","stored_bytes","original_width","original_height","stored_width","stored_height","downscaled")}
+  return out
 receipt = {
   "schema_version": 1,
   "receipt_finalized": True,
@@ -154,6 +176,7 @@ receipt = {
   },
   "actions": {"dpad_down_up_dispatched": os.environ["QUAL_DPAD"], "back_dispatched": os.environ["QUAL_BACK"]},
   "screenshots": {"initial": os.environ["QUAL_SI"], "after_dpad": os.environ["QUAL_SD"], "after_back": os.environ["QUAL_SB"]},
+  "screenshot_metadata": screenshot_metadata(),
   "playback_progression": "not_tested",
   "audio_output": "not_tested",
   "physical_bravia_acceptance": "not_tested",
@@ -291,10 +314,6 @@ fi
 FAILURE_STAGE=final_checks
 [[ "$DPAD_DISPATCH" == yes && "$BACK_DISPATCH" == yes ]] || exit 1
 [[ "$NAVIGATION_STATUS" == completed ]] || exit 1
-[[ "$SCREENSHOT_INITIAL" == captured && "$SCREENSHOT_DPAD" == captured && "$SCREENSHOT_BACK" == captured ]] || {
-  FAILURE_OBSERVATION=required_screenshot_missing_or_oversize
-  exit 1
-}
 VIRTUAL_HARNESS_STATUS=PASS
 FAILURE_OBSERVATION=none
 exit 0

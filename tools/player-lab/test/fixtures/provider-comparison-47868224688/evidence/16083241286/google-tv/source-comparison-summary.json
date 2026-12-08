@@ -1,0 +1,402 @@
+{
+  "schema_version": 1,
+  "receipt_finalized": true,
+  "commit": "d897cb2a3c0324aee880cd0f7277a00058be2c0d",
+  "selected_profile": "provider-comparison",
+  "system_image": {
+    "schema_version": 2,
+    "selected_system_image": "system-images/android-36/google-tv/x86_64",
+    "avd_image_target": "google-tv",
+    "avd_image_status": "resolved",
+    "avd_image_reason": "parsed",
+    "avd_image_target_candidates": [
+      "google-tv"
+    ],
+    "avd_name": "test",
+    "sdk_package_id": "system-images;android-36;google-tv;x86_64",
+    "system_image_source": "selected SDK package and verified runtime fingerprint/properties; AVD config corroborates when available",
+    "image_identity_status": "verified",
+    "runtime_image_identity_status": "yes",
+    "runtime_fingerprint_product": "sdk_google_atv64_amati_x86_64",
+    "runtime_fingerprint_target": "google-tv",
+    "runtime_boot_completed": "yes",
+    "runtime_image_support_checks": {
+      "fingerprint_product": "yes",
+      "sdk_package_installed": "yes",
+      "sdk_license_accepted": "yes",
+      "package_service_ready": "yes",
+      "boot_completed": "yes",
+      "api_36": "yes",
+      "abi_x86_64": "yes",
+      "boot_device_emu64xa": "yes",
+      "leanback_feature": "yes"
+    },
+    "system_image_license": "android-sdk-license",
+    "sdk_package_installed": "yes",
+    "sdk_package_version": "4",
+    "sdk_license_accepted": "yes",
+    "package_service": {
+      "status": "ready",
+      "polls_used": 1,
+      "poll_limit": 4,
+      "poll_statuses": [
+        "success"
+      ],
+      "last_command_status": "success"
+    },
+    "api": "36",
+    "abi": "x86_64",
+    "device": "emu64xa",
+    "build_fingerprint": "google/sdk_google_atv64_amati_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys",
+    "boot_property_command_status": {
+      "api": "success",
+      "abi": "success",
+      "device": "success",
+      "build": "success",
+      "boot_completed": "success"
+    },
+    "leanback_feature": "yes",
+    "leanback_feature_command_status": "success",
+    "home_resolver": {
+      "status": "ambiguous",
+      "package": "unknown",
+      "component": "unknown",
+      "command_status": "success"
+    },
+    "leanback_resolver": {
+      "status": "ambiguous",
+      "package": "unknown",
+      "component": "unknown",
+      "command_status": "success"
+    },
+    "launcher_qualification_status": "INCOMPLETE",
+    "launcher_qualification_reason": "home_or_leanback_not_resolved",
+    "home_launcher_package": "unknown",
+    "home_launcher_component": "unknown",
+    "source_commit": "d897cb2a3c0324aee880cd0f7277a00058be2c0d",
+    "workflow_run_id": "47868224688",
+    "workflow_run_attempt": "1",
+    "universal_apk_sha256": "741419b5a0d076fb7a8afbbbd8737cd9f44dfe0315bcd6c0d4672aa833287b91",
+    "workflow_build_apk_sha256": "741419b5a0d076fb7a8afbbbd8737cd9f44dfe0315bcd6c0d4672aa833287b91",
+    "workflow_build_apk_match": "yes",
+    "essential_checks": {
+      "selected_image_target": "yes",
+      "avd_image_target": "yes",
+      "runtime_image_identity": "yes",
+      "sdk_package_installed": "yes",
+      "sdk_license_accepted": "yes",
+      "package_service_ready": "yes",
+      "boot_completed": "yes",
+      "api_36": "yes",
+      "abi_x86_64": "yes",
+      "boot_device_emu64xa": "yes",
+      "boot_fingerprint_available": "yes",
+      "leanback_feature": "yes",
+      "apk_hash_available": "yes",
+      "commit_available": "yes",
+      "matches_workflow_build_apk": "yes"
+    },
+    "essential_prerequisites_status": "PASS",
+    "diagnostics_allowed": true,
+    "qualification_status": "INCOMPLETE",
+    "playback_acceptance": "not_tested",
+    "physical_bravia_acceptance": "not_tested"
+  },
+  "apk_sha256": "741419b5a0d076fb7a8afbbbd8737cd9f44dfe0315bcd6c0d4672aa833287b91",
+  "workflow_build_apk_match": "yes",
+  "workflow_run_id": "47868224688",
+  "workflow_run_attempt": "1",
+  "failure_stage": "complete",
+  "harness_status": "FAIL",
+  "diagnostic_execution_status": "FAIL",
+  "image_qualification_status": "INCOMPLETE",
+  "essential_prerequisites_status": "PASS",
+  "launcher_qualification_status": "INCOMPLETE",
+  "failure_observations": {
+    "system_image": "none",
+    "launcher_qualification": "INCOMPLETE",
+    "neutral": "none",
+    "sources": "none"
+  },
+  "neutral_qualification": {
+    "virtual_harness_status": "PASS",
+    "failure_observation": "none"
+  },
+  "sources": {
+    "zns": {
+      "cold_process": {
+        "harness_completed": false,
+        "classification": "INCONCLUSIVE",
+        "diagnostic_success": false,
+        "log_capture": "complete",
+        "measurement_comparable": "yes",
+        "playback_progression": "yes",
+        "post_navigation_media_association": "yes",
+        "provider_navigation_started": "yes",
+        "provider_navigation_completed": "yes",
+        "process_continuity_during_observation": "yes",
+        "raw_harness_playback_progression": "yes",
+        "time_to_first_progress_observed_seconds": 34,
+        "time_to_first_progress_status": "observed",
+        "process_and_data_baseline": {
+          "phase": "cold_process",
+          "force_stop_command_succeeded": "yes",
+          "process_stopped_before_navigation": "yes",
+          "process_running_before_navigation": "not_applicable",
+          "process_running_after_navigation": "yes",
+          "same_process_after_navigation": "not_applicable",
+          "process_continuity_during_observation": "yes",
+          "process_observation_sample_count": 29,
+          "process_probe_diagnostic_status": "yes",
+          "provider_navigation_started": "yes",
+          "provider_navigation_completed": "yes",
+          "provider_navigation": {
+            "requested": "yes",
+            "top_level_started": "yes",
+            "top_level_completed": "yes",
+            "top_level_failed": "no"
+          },
+          "post_navigation_media_association": "yes",
+          "process_sampling_limit": "periodic adb pidof probes; a process exit and restart between polls may not be observed",
+          "app_data_clear_command_dispatched": false,
+          "browser_storage_policy": "retained_not_cleared"
+        },
+        "moving_picture": "not_tested",
+        "audio_output": "not_tested",
+        "physical_bravia_acceptance": "not_tested"
+      },
+      "warm_navigation": {
+        "harness_completed": false,
+        "classification": "INCONCLUSIVE",
+        "diagnostic_success": false,
+        "log_capture": "complete",
+        "measurement_comparable": "yes",
+        "playback_progression": "yes",
+        "post_navigation_media_association": "yes",
+        "provider_navigation_started": "yes",
+        "provider_navigation_completed": "yes",
+        "process_continuity_during_observation": "yes",
+        "raw_harness_playback_progression": "yes",
+        "time_to_first_progress_observed_seconds": 10,
+        "time_to_first_progress_status": "observed",
+        "process_and_data_baseline": {
+          "phase": "warm_navigation",
+          "force_stop_command_succeeded": "not_applicable",
+          "process_stopped_before_navigation": "not_applicable",
+          "process_running_before_navigation": "yes",
+          "process_running_after_navigation": "yes",
+          "same_process_after_navigation": "yes",
+          "process_continuity_during_observation": "yes",
+          "process_observation_sample_count": 9,
+          "process_probe_diagnostic_status": "yes",
+          "provider_navigation_started": "yes",
+          "provider_navigation_completed": "yes",
+          "provider_navigation": {
+            "requested": "yes",
+            "top_level_started": "yes",
+            "top_level_completed": "yes",
+            "top_level_failed": "no"
+          },
+          "post_navigation_media_association": "yes",
+          "process_sampling_limit": "periodic adb pidof probes; a process exit and restart between polls may not be observed",
+          "app_data_clear_command_dispatched": false,
+          "browser_storage_policy": "retained_not_cleared"
+        },
+        "moving_picture": "not_tested",
+        "audio_output": "not_tested",
+        "physical_bravia_acceptance": "not_tested"
+      }
+    },
+    "telesistema": {
+      "cold_process": {
+        "harness_status": "PASS",
+        "measurement_comparable": "no",
+        "process_and_data_baseline": {
+          "phase": "cold_process",
+          "force_stop_command_succeeded": "yes",
+          "process_stopped_before_navigation": "yes",
+          "process_running_before_navigation": "not_applicable",
+          "process_running_after_navigation": "yes",
+          "same_process_after_navigation": "not_applicable",
+          "process_continuity_during_observation": "yes",
+          "process_observation_sample_count": 57,
+          "process_probe_diagnostic_status": "yes",
+          "provider_navigation": {
+            "media_association_method": "unknown",
+            "post_navigation_media_association": "unknown",
+            "post_navigation_same_tab_activation_or_play": "unknown",
+            "post_navigation_same_tab_metadata": "unknown",
+            "route_page_start_count": 2,
+            "top_level_completed": "unknown",
+            "top_level_failed": "unknown",
+            "top_level_started": "no"
+          },
+          "provider_navigation_started": "no",
+          "provider_navigation_completed": "unknown",
+          "post_navigation_media_association": "unknown",
+          "process_sampling_limit": "periodic adb pidof probes; a process exit and restart between polls may not be observed",
+          "app_data_clear_command_dispatched": false,
+          "browser_storage_policy": "retained_not_cleared"
+        },
+        "provider_navigation_started": "no",
+        "provider_navigation_completed": "unknown",
+        "process_continuity_during_observation": "yes",
+        "post_navigation_media_association": "unknown",
+        "passive_before_test_dpad": {
+          "capture_status": "complete",
+          "official_page_started": "yes",
+          "official_page_completed": "yes",
+          "browser_media_session_activated": "no",
+          "browser_media_play_observed": "no",
+          "browser_media_position_advanced": "unknown",
+          "position_counter_reset": "unknown",
+          "position_sample_count": 0,
+          "time_to_first_position_ms": null,
+          "time_to_first_progression_ms": null,
+          "app_generated_hover": {
+            "scroll_changed": "true",
+            "startup_hover_dispatch": "not_logged_by_current_app_build",
+            "viewport_alignment_event_count": 1,
+            "visible_before": "true"
+          }
+        },
+        "after_test_dpad": {
+          "capture_status": "complete",
+          "anchor": {
+            "after_boundary_is_exclusive": null,
+            "boundary_description": "timestamped immediately before the adb input command; input delivery time is not measured",
+            "exact_input_delivery_time_observed": false,
+            "kind": "pre_dispatch_timestamp_boundary",
+            "status": "unknown"
+          },
+          "top_level_page_start_count_after_boundary": null,
+          "top_level_page_stop_count_after_boundary": null,
+          "position_sample_count_after_boundary": null,
+          "position_advanced_after_boundary": "unknown",
+          "position_counter_reset_after_boundary": "unknown",
+          "time_to_first_position_ms_after_boundary": null,
+          "time_to_first_progression_ms_after_boundary": null,
+          "position_advanced_at_or_before_boundary_in_same_capture": "unknown",
+          "media_session_event_counts_after_boundary": {
+            "activated": null,
+            "deactivated": null,
+            "play": null
+          },
+          "app_generated_hover": {
+            "scroll_changed": "unknown",
+            "startup_hover_dispatch": "not_logged_by_current_app_build",
+            "viewport_alignment_event_count": null,
+            "visible_before": "unknown"
+          }
+        },
+        "moving_picture": "not_tested",
+        "audio_output": "not_tested",
+        "physical_bravia_acceptance": "not_tested"
+      },
+      "warm_navigation": {
+        "harness_status": "PASS",
+        "measurement_comparable": "no",
+        "process_and_data_baseline": {
+          "phase": "warm_navigation",
+          "force_stop_command_succeeded": "not_applicable",
+          "process_stopped_before_navigation": "not_applicable",
+          "process_running_before_navigation": "yes",
+          "process_running_after_navigation": "yes",
+          "same_process_after_navigation": "yes",
+          "process_continuity_during_observation": "yes",
+          "process_observation_sample_count": 49,
+          "process_probe_diagnostic_status": "yes",
+          "provider_navigation": {
+            "media_association_method": "unknown",
+            "post_navigation_media_association": "unknown",
+            "post_navigation_same_tab_activation_or_play": "unknown",
+            "post_navigation_same_tab_metadata": "unknown",
+            "route_page_start_count": 1,
+            "top_level_completed": "unknown",
+            "top_level_failed": "unknown",
+            "top_level_started": "no"
+          },
+          "provider_navigation_started": "no",
+          "provider_navigation_completed": "unknown",
+          "post_navigation_media_association": "unknown",
+          "process_sampling_limit": "periodic adb pidof probes; a process exit and restart between polls may not be observed",
+          "app_data_clear_command_dispatched": false,
+          "browser_storage_policy": "retained_not_cleared"
+        },
+        "provider_navigation_started": "no",
+        "provider_navigation_completed": "unknown",
+        "process_continuity_during_observation": "yes",
+        "post_navigation_media_association": "unknown",
+        "passive_before_test_dpad": {
+          "capture_status": "complete",
+          "official_page_started": "yes",
+          "official_page_completed": "yes",
+          "browser_media_session_activated": "yes",
+          "browser_media_play_observed": "yes",
+          "browser_media_position_advanced": "unknown",
+          "position_counter_reset": "unknown",
+          "position_sample_count": 0,
+          "time_to_first_position_ms": null,
+          "time_to_first_progression_ms": null,
+          "app_generated_hover": {
+            "scroll_changed": "true",
+            "startup_hover_dispatch": "not_logged_by_current_app_build",
+            "viewport_alignment_event_count": 1,
+            "visible_before": "true"
+          }
+        },
+        "after_test_dpad": {
+          "capture_status": "complete",
+          "anchor": {
+            "after_boundary_is_exclusive": null,
+            "boundary_description": "timestamped immediately before the adb input command; input delivery time is not measured",
+            "exact_input_delivery_time_observed": false,
+            "kind": "pre_dispatch_timestamp_boundary",
+            "status": "unknown"
+          },
+          "top_level_page_start_count_after_boundary": null,
+          "top_level_page_stop_count_after_boundary": null,
+          "position_sample_count_after_boundary": null,
+          "position_advanced_after_boundary": "unknown",
+          "position_counter_reset_after_boundary": "unknown",
+          "time_to_first_position_ms_after_boundary": null,
+          "time_to_first_progression_ms_after_boundary": null,
+          "position_advanced_at_or_before_boundary_in_same_capture": "unknown",
+          "media_session_event_counts_after_boundary": {
+            "activated": null,
+            "deactivated": null,
+            "play": null
+          },
+          "app_generated_hover": {
+            "scroll_changed": "unknown",
+            "startup_hover_dispatch": "not_logged_by_current_app_build",
+            "viewport_alignment_event_count": null,
+            "visible_before": "unknown"
+          }
+        },
+        "moving_picture": "not_tested",
+        "audio_output": "not_tested",
+        "physical_bravia_acceptance": "not_tested"
+      }
+    }
+  },
+  "automatic_test_retries": 0,
+  "comparison_scope": "one universal APK; per provider and image, force-stop-verified cold process with retained app data followed by one same-process warm navigation; Telesistema records one explicit D-pad dispatch per phase",
+  "evidence_mode": "bounded-artifacts",
+  "uploaded_artifacts": "bounded_screenshots_and_receipts_retained_1_day",
+  "artifact_limits": {
+    "retention_days": 1,
+    "maximum_screenshot_bytes_each": 524288,
+    "maximum_uncompressed_bytes_per_image": 10485760,
+    "maximum_uncompressed_evidence_bytes_for_api36_pair_including_relay_duplicate": 25165824
+  },
+  "comparison_caveats": [
+    "app/browser data is not cleared; retained storage contents are not inspected",
+    "provider uptime and content differ by time and network",
+    "browser media-time progression does not prove visible moving picture or audible sound",
+    "Telesistema warm progression is associated only when same-tab media metadata follows the current route start; this does not prove iframe or media-instance reload",
+    "Telesistema helper hover dispatch and embedded-frame navigation remain unobservable; temporal order does not establish causation",
+    "process polling cannot exclude exit/restart between samples",
+    "physical Bravia acceptance is not tested"
+  ]
+}

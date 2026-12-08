@@ -6,7 +6,7 @@ set -euo pipefail
 PACKAGE="com.kulchaflo.tv.mk2.gv"
 ACTIVITY="$PACKAGE/.app.GeckoBrowserActivity"
 APK="app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk"
-REPORT_DIR="${RUNNER_TEMP:-/tmp}/tv-emulator-qualification"
+REPORT_DIR="${TV_REPORT_DIR:-${RUNNER_TEMP:-/tmp}/tv-emulator-qualification}"
 RECEIPT="$REPORT_DIR/zns-diagnostic-receipt.json"
 ATTEMPT_SCREENSHOT_DIR="$REPORT_DIR/navigation-attempts"
 SOURCE_URL="https://znsbahamas.com/"
@@ -17,9 +17,19 @@ POLL_INTERVAL_SECONDS=2
 MIN_POST_EMBED_POLLS=5
 MAX_NAVIGATION_SECONDS_PER_ATTEMPT=45
 MAX_LOG_SNAPSHOT_SECONDS=6
+COMPARISON_PHASE="${TV_COMPARISON_PHASE:-standalone}"
+TV_PROCESS_BEFORE=unknown TV_PROCESS_AFTER=unknown TV_PROCESS_ID_STABLE=unknown TV_PROCESS_PID_BEFORE=
+TV_PROCESS_PID_EXPECTED= TV_PROCESS_CONTINUITY_STATUS=yes TV_PROCESS_SAMPLE_COUNT=0 TV_PROCESS_DIAGNOSTIC_STATUS=success TV_PROCESS_MONITOR_ENABLED=no
+TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS=unknown TV_NAV_REQUEST_STARTED_SECONDS=0
+export TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
+export TV_PROCESS_CONTINUITY_STATUS TV_PROCESS_SAMPLE_COUNT TV_PROCESS_DIAGNOSTIC_STATUS
+if [[ "${TV_MAX_SCREENSHOT_BYTES:-}" =~ ^[0-9]+$ ]]; then MAX_SCREENSHOT_BYTES=$TV_MAX_SCREENSHOT_BYTES; fi
 
 mkdir -p "$REPORT_DIR"
 mkdir -p "$ATTEMPT_SCREENSHOT_DIR"
+SCREENSHOT_METADATA_DIR="$REPORT_DIR/screenshot-metadata"
+mkdir -p "$SCREENSHOT_METADATA_DIR"
+export TV_SCREENSHOT_METADATA_DIR
 export TV_TEST_PROFILE=zns TV_ZNS_SOURCE_URL="$SOURCE_URL"
 export TV_EMULATOR_BOOT=no TV_APK_INSTALL=unknown TV_APP_LAUNCH=unknown
 export TV_LAUNCH_STATUS=unknown TV_FAILURE_STAGE=
@@ -33,6 +43,9 @@ export TV_CONTINUATION_MODE=not_used TV_CONTINUATION_WAIT=no TV_CONTINUATION_KEY
 export TV_FAILURE_CAPTURED=no
 export TV_IFRAME_LOAD_WATCH_ATTACHED=unknown TV_IFRAME_LOAD_EVENT_AFTER_WATCH=unknown
 export TV_EMBEDDED_HELPER_ACTIVE=unknown TV_CURRENT_ZNS_SNAPSHOT='{}'
+export TV_TRANSPORT_BEFORE_SNAPSHOT='{}' TV_TRANSPORT_AFTER_SNAPSHOT='{}'
+export TV_TRANSPORT_WAKE_DISPATCH=unknown TV_TRANSPORT_BOUNDARY_CONTEXT_FILE="$REPORT_DIR/zns-transport-boundary-context.json"
+TV_TRANSPORT_MARKER_CONTEXT_STATUS=unavailable TV_TRANSPORT_MARKER_CONTEXT_REASON=not_prepared TV_TRANSPORT_MARKER_WRITE_STATUS=not_attempted
 export TV_NAVIGATION_ATTEMPTS_JSON='[]'
 for checkpoint in LAUNCH DPAD BACK FAILURE; do
   printf -v "TV_${checkpoint}_PROCESS" '%s' unknown
@@ -50,41 +63,86 @@ for checkpoint in LAUNCH DPAD BACK FAILURE; do
 done
 export TV_SCREENSHOT_LAUNCH=missing TV_SCREENSHOT_DPAD=missing
 export TV_SCREENSHOT_BACK=missing TV_SCREENSHOT_FAILURE=missing
+export TV_SCREENSHOT_TRANSPORT_BEFORE=missing TV_SCREENSHOT_TRANSPORT_AFTER=missing
 export TV_ATTEMPT1_BEFORE_SCREENSHOT=missing TV_ATTEMPT1_AFTER_SCREENSHOT=missing
 export TV_ATTEMPT2_BEFORE_SCREENSHOT=missing TV_ATTEMPT2_AFTER_SCREENSHOT=missing
 export TV_DPAD_DISPATCH=no TV_BACK_DISPATCH=no
+export TV_FORCE_STOP_STATUS=unknown
+
+observe_process() {
+  [[ "$TV_PROCESS_MONITOR_ENABLED" == yes ]] || return 0
+  local state pid diagnostic
+  read_process_state
+  state="$CURRENT_PROCESS_STATE" pid="$CURRENT_PROCESS_PID" diagnostic="$CURRENT_PROCESS_DIAGNOSTIC"
+  ((TV_PROCESS_SAMPLE_COUNT += 1))
+  if [[ "$diagnostic" != success ]]; then TV_PROCESS_DIAGNOSTIC_STATUS=unknown; fi
+  if [[ "$state" == absent ]]; then
+    TV_PROCESS_CONTINUITY_STATUS=no
+  elif [[ "$state" != running || -z "$pid" ]]; then
+    [[ "$TV_PROCESS_CONTINUITY_STATUS" == no ]] || TV_PROCESS_CONTINUITY_STATUS=unknown
+  elif [[ -z "$TV_PROCESS_PID_EXPECTED" || "$pid" != "$TV_PROCESS_PID_EXPECTED" ]]; then
+    TV_PROCESS_CONTINUITY_STATUS=no
+  fi
+  export TV_PROCESS_CONTINUITY_STATUS TV_PROCESS_SAMPLE_COUNT TV_PROCESS_DIAGNOSTIC_STATUS
+}
+
+read_process_state() {
+  local decoded
+  decoded=$(python3 tools/player-lab/scripts/tv-provider-process.py probe --package "$PACKAGE" --tsv 2>/dev/null || printf 'unknown\t-\tcommand_unavailable')
+  IFS=$'\t' read -r CURRENT_PROCESS_STATE CURRENT_PROCESS_PID CURRENT_PROCESS_DIAGNOSTIC <<< "$decoded"
+}
 
 capture_screenshot() {
-  local phase="$1" label="$1" remote local_path size status=missing attempt_status_name=
+  local phase="$1" label="$1" remote local_path raw metadata status=missing attempt_status_name=
   case "$phase" in
     launch) remote=/sdcard/kf-zns-after-launch.png; local_path="$REPORT_DIR/zns-after-launch.png" ;;
     dpad) remote=/sdcard/kf-zns-after-dpad.png; local_path="$REPORT_DIR/zns-after-dpad.png" ;;
     back) remote=/sdcard/kf-zns-after-back.png; local_path="$REPORT_DIR/zns-after-back.png" ;;
     failure) remote=/sdcard/kf-zns-after-failure.png; local_path="$REPORT_DIR/zns-after-failure.png" ;;
+    transport-before) remote=/sdcard/kf-zns-transport-before-wake.png; local_path="$REPORT_DIR/zns-transport-before-wake.png" ;;
+    transport-after) remote=/sdcard/kf-zns-transport-after-wake.png; local_path="$REPORT_DIR/zns-transport-after-wake.png" ;;
     attempt-1-before) remote=/sdcard/kf-zns-attempt-1-before.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-1-before.png"; attempt_status_name=TV_ATTEMPT1_BEFORE_SCREENSHOT ;;
     attempt-1-after) remote=/sdcard/kf-zns-attempt-1-after.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-1-after.png"; attempt_status_name=TV_ATTEMPT1_AFTER_SCREENSHOT ;;
     attempt-2-before) remote=/sdcard/kf-zns-attempt-2-before.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-2-before.png"; attempt_status_name=TV_ATTEMPT2_BEFORE_SCREENSHOT ;;
     attempt-2-after) remote=/sdcard/kf-zns-attempt-2-after.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-2-after.png"; attempt_status_name=TV_ATTEMPT2_AFTER_SCREENSHOT ;;
     *) return 0 ;;
   esac
+  raw="$REPORT_DIR/.zns-$phase-capture.png"
+  metadata="$SCREENSHOT_METADATA_DIR/zns-$phase.json"
+  if [[ "${TV_CAPTURE_SCREENSHOTS:-yes}" == no ]]; then
+    status=not_requested
+    if [[ -n "$attempt_status_name" ]]; then
+      printf -v "$attempt_status_name" '%s' "$status"
+      export "$attempt_status_name"
+    else
+      label=${label^^}
+      label=${label//-/_}
+      printf -v "TV_SCREENSHOT_${label}" '%s' "$status"
+      export "TV_SCREENSHOT_${label}"
+    fi
+    printf '{"status":"not_requested","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
+    return 0
+  fi
   if timeout 8 adb shell screencap -p "$remote" >/dev/null 2>&1 \
-    && timeout 8 adb pull "$remote" "$local_path" >/dev/null 2>&1 \
-    && [[ -s "$local_path" ]]; then
-    size=$(stat -c '%s' "$local_path" 2>/dev/null || printf '0')
-    if [[ "$size" =~ ^[0-9]+$ ]] && (( size <= MAX_SCREENSHOT_BYTES )); then
+    && timeout 8 adb pull "$remote" "$raw" >/dev/null 2>&1 \
+    && [[ -s "$raw" ]]; then
+    if java tools/player-lab/scripts/tv-screenshot-bound.java "$raw" "$local_path" "$MAX_SCREENSHOT_BYTES" "$metadata" >/dev/null 2>&1; then
       status=captured
     else
-      status=oversize
-      rm -f "$local_path"
+      status=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status","oversize"))' "$metadata" 2>/dev/null || printf 'missing')
+      [[ "$status" == oversize || "$status" == invalid ]] || status=missing
     fi
   else
     rm -f "$local_path"
+    printf '{"status":"missing","format":"PNG","input_bytes":null,"stored_bytes":null,"original_width":null,"original_height":null,"stored_width":null,"stored_height":null,"downscaled":false}\n' > "$metadata"
   fi
+  rm -f "$raw"
   if [[ -n "$attempt_status_name" ]]; then
     printf -v "$attempt_status_name" '%s' "$status"
     export "$attempt_status_name"
   else
     label=${label^^}
+    label=${label//-/_}
     printf -v "TV_SCREENSHOT_${label}" '%s' "$status"
     export "TV_SCREENSHOT_${label}"
   fi
@@ -133,8 +191,15 @@ check_app_state() {
 }
 
 capture_player_observations() {
-  local snapshot decoded
-  snapshot=$(timeout "${MAX_LOG_SNAPSHOT_SECONDS}s" python3 tools/player-lab/scripts/tv-zns-log-snapshot.py capture 2>/dev/null || true)
+  local snapshot decoded boundary_file="${1:-}"
+  observe_process
+  if [[ -n "$boundary_file" && -s "$boundary_file" ]]; then
+    snapshot=$(timeout "${MAX_LOG_SNAPSHOT_SECONDS}s" python3 tools/player-lab/scripts/tv-zns-log-snapshot.py capture \
+      --boundary-context-file "$boundary_file" --expected-phase "$COMPARISON_PHASE" 2>/dev/null || true)
+  else
+    snapshot=$(timeout "${MAX_LOG_SNAPSHOT_SECONDS}s" python3 tools/player-lab/scripts/tv-zns-log-snapshot.py capture 2>/dev/null || true)
+  fi
+  observe_process
   [[ "$snapshot" == \{*\} ]] || snapshot='{}'
   TV_CURRENT_ZNS_SNAPSHOT="$snapshot"
   export TV_CURRENT_ZNS_SNAPSHOT
@@ -156,8 +221,8 @@ try:
   return "unknown"
  volume=str(state.get("volume","unknown"))
  volume=volume if re.fullmatch(r"(?:0(?:\.[0-9]+)?|1(?:\.0+)?)",volume) else "unknown"
- advanced=d.get("video_time_advanced_observed","no")
- advanced=advanced if advanced in {"yes","no"} else "no"
+ advanced=d.get("video_time_advanced_observed","unknown")
+ advanced=advanced if advanced in {"yes","no","unknown"} else "unknown"
  launch=d.get("launch_observations") or {}
  keys=("browser_session_configured","browser_view_attached","zns_navigation_requested","zns_navigation_started","zns_navigation_completed","zns_navigation_failed")
  launch_values=[launch.get(key,"unknown") for key in keys]
@@ -241,6 +306,7 @@ wait_for_navigation_phase() {
     capture_player_observations
     ((polls += 1))
     if [[ "$TV_TIME_ADVANCED" == yes ]]; then
+      TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS=$((SECONDS - TV_NAV_REQUEST_STARTED_SECONDS))
       stop_observation=embedded_video_time_advanced
       break
     fi
@@ -339,12 +405,86 @@ finish() {
     fi
   fi
   capture_player_observations
+  TV_SCREENSHOT_METADATA_JSON=$(python3 - "$SCREENSHOT_METADATA_DIR" <<'PY'
+import json,os,sys
+root=sys.argv[1]
+names={"launch":"zns-launch.json","dpad":"zns-dpad.json","back":"zns-back.json","failure":"zns-failure.json","transport_before":"zns-transport-before.json","transport_after":"zns-transport-after.json"}
+out={}
+for key,name in names.items():
+ try:
+  value=json.load(open(os.path.join(root,name),encoding="utf-8"))
+  out[key]={k:value.get(k) for k in ("status","format","input_bytes","stored_bytes","original_width","original_height","stored_width","stored_height","downscaled")}
+ except (OSError,ValueError): pass
+print(json.dumps(out,separators=(",",":"),sort_keys=True))
+PY
+  )
+  export TV_SCREENSHOT_METADATA_JSON
   node tools/player-lab/src/zns-feedback-outcome.mjs --from-env > "$RECEIPT"
   local classifier_status=$?
   if (( classifier_status != 0 )); then
     original_status=1
     printf '{"schema_version":1,"receipt_finalized":false,"classification":"INCONCLUSIVE","reason":"Receipt classifier failed.","live_stream_verified":false,"moving_picture_verified":false,"audio_output_verified":false,"physical_bravia_verified":false}\n' > "$RECEIPT"
   fi
+  python3 - "$RECEIPT" <<'PY'
+import json,os,sys
+path=sys.argv[1]
+try:
+    with open(path,encoding="utf-8") as stream: receipt=json.load(stream)
+except (OSError,ValueError):
+    receipt={}
+phase=os.environ.get("TV_COMPARISON_PHASE","standalone")
+phase=phase if phase in {"standalone","cold_process","warm_navigation"} else "unknown"
+receipt["process_and_data_baseline"]={
+    "phase":phase,
+    "force_stop_command_succeeded":"yes" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="yes" else "no" if phase=="cold_process" and os.environ.get("TV_FORCE_STOP_STATUS")=="no" else "unknown" if phase=="cold_process" else "not_applicable",
+    "process_stopped_before_navigation":"yes" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="stopped" else "no" if phase=="cold_process" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "unknown" if phase=="cold_process" else "not_applicable",
+    "process_running_before_navigation":"yes" if phase=="warm_navigation" and os.environ.get("TV_PROCESS_BEFORE")=="running" else "no" if phase=="warm_navigation" else "not_applicable",
+    "process_running_after_navigation":"yes" if os.environ.get("TV_PROCESS_AFTER")=="running" else "no" if os.environ.get("TV_PROCESS_AFTER")=="stopped" else "unknown",
+    "same_process_after_navigation":os.environ.get("TV_PROCESS_ID_STABLE","unknown") if phase=="warm_navigation" else "not_applicable",
+    "process_continuity_during_observation":os.environ.get("TV_PROCESS_CONTINUITY_STATUS","unknown") if os.environ.get("TV_PROCESS_CONTINUITY_STATUS") in {"yes","no","unknown"} else "unknown",
+    "process_observation_sample_count":int(os.environ.get("TV_PROCESS_SAMPLE_COUNT","0")) if os.environ.get("TV_PROCESS_SAMPLE_COUNT","0").isdigit() else 0,
+    "process_probe_diagnostic_status":"yes" if os.environ.get("TV_PROCESS_DIAGNOSTIC_STATUS")=="success" else "unknown",
+    "provider_navigation_started":os.environ.get("TV_ZNS_NAVIGATION_STARTED","unknown") if os.environ.get("TV_ZNS_NAVIGATION_STARTED") in {"yes","no","unknown"} else "unknown",
+    "provider_navigation_completed":os.environ.get("TV_ZNS_NAVIGATION_COMPLETED","unknown") if os.environ.get("TV_ZNS_NAVIGATION_COMPLETED") in {"yes","no","unknown"} else "unknown",
+    "provider_navigation":{
+        "requested":os.environ.get("TV_ZNS_NAVIGATION_REQUESTED","unknown"),
+        "top_level_started":os.environ.get("TV_ZNS_NAVIGATION_STARTED","unknown"),
+        "top_level_completed":os.environ.get("TV_ZNS_NAVIGATION_COMPLETED","unknown"),
+        "top_level_failed":os.environ.get("TV_ZNS_NAVIGATION_FAILED","unknown"),
+    },
+    "post_navigation_media_association":"yes" if os.environ.get("TV_ZNS_NAVIGATION_STARTED")=="yes" and os.environ.get("TV_TIME_ADVANCED")=="yes" else "no" if os.environ.get("TV_ZNS_NAVIGATION_STARTED")=="yes" and os.environ.get("TV_LOG_CAPTURE")=="complete" else "unknown",
+    "process_sampling_limit":"periodic adb pidof probes; a process exit and restart between polls may not be observed",
+    "app_data_clear_command_dispatched":False,
+    "browser_storage_policy":"retained_not_cleared",
+}
+elapsed=os.environ.get("TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS","unknown")
+receipt["measurement_time_to_first_progress_observed_seconds"]=int(elapsed) if elapsed.isdigit() else None
+receipt["measurement_time_to_first_progress_status"]="observed" if elapsed.isdigit() else "unknown"
+receipt["measurement_time_origin"]="activity_launch_command_start"
+receipt["measurement_time_origin_description"]="Monotonic seconds from immediately before adb am start -W; this is not an exact provider navigation timestamp. Use the log-derived page_start_to_first_media_time_progression_ms when available."
+try:
+    snapshot=json.loads(os.environ.get("TV_CURRENT_ZNS_SNAPSHOT","{}"))
+except (TypeError,ValueError): snapshot={}
+timing=snapshot.get("timing_breakdown",{}) if isinstance(snapshot,dict) else {}
+allowed_timing=("browser_session_configured_to_view_attached_ms","browser_view_attached_to_navigation_request_ms","browser_session_configured_to_navigation_request_ms","navigation_request_to_page_start_ms","page_start_to_page_stop_ms","page_start_to_outer_player_ms","outer_player_to_embedded_helper_ms","page_start_to_embedded_helper_ms","embedded_helper_to_loadedmetadata_ms","embedded_helper_to_canplay_ms","page_start_to_first_media_time_progression_ms")
+receipt["startup_timing_breakdown"]={"status":timing.get("status") if timing.get("status") in {"observed","partial","unknown"} else "unknown",
+    **{key:(timing.get(key) if isinstance(timing.get(key),int) and not isinstance(timing.get(key),bool) and 0 <= timing[key] <= 600000 else None) for key in allowed_timing},
+    "measurement_notes":["Event intervals are emitted only when timestamps are present and associated.","Browser/media state progression does not establish visible picture or audible sound."]}
+receipt["transport_wake_dispatch"]="yes" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="yes" else "no" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="no" else "unknown"
+receipt["transport_wake_dispatch_command_status"]="success" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="yes" else "failure" if os.environ.get("TV_TRANSPORT_WAKE_DISPATCH")=="no" else "not_attempted"
+receipt["transport_wake_marker_context_status"]=os.environ.get("TV_TRANSPORT_MARKER_CONTEXT_STATUS","unknown")
+receipt["transport_wake_marker_context_reason"]=os.environ.get("TV_TRANSPORT_MARKER_CONTEXT_REASON","unknown")
+receipt["transport_wake_marker_write_command_status"]=os.environ.get("TV_TRANSPORT_MARKER_WRITE_STATUS","not_attempted")
+try:
+    transport_after=json.loads(os.environ.get("TV_TRANSPORT_AFTER_SNAPSHOT","{}"))
+except (TypeError,ValueError):
+    transport_after={}
+transport_observation=transport_after.get("transport_observation",{}) if isinstance(transport_after,dict) else {}
+receipt["transport_wake_marker_log_capture_status"]=transport_observation.get("marker_log_capture_status","unknown")
+with open(path,"w",encoding="utf-8") as stream:
+    json.dump(receipt,stream,indent=2)
+    stream.write("\n")
+PY
   classification=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("classification", "INCONCLUSIVE"))' "$RECEIPT" 2>/dev/null)
   {
     printf '%s\n' '## ZNS diagnostic harness report' ''
@@ -364,6 +504,17 @@ print(f"- Diagnostic success: `{yes_no(receipt.get('diagnostic_success'))}`; cau
 print(f"- Playback progression: `{receipt.get('playback_progression','unknown')}` (actual bounded media-time advancement)")
 print(f"- Physical TV acceptance: `{receipt.get('device_acceptance','not_tested')}`")
 limits=receipt.get("harness_limits",{})
+baseline=receipt.get("process_and_data_baseline",{})
+print(f"- Process/data: phase `{baseline.get('phase','unknown')}`, cold process stopped `{baseline.get('process_stopped_before_navigation','unknown')}`, same process throughout observation `{baseline.get('process_continuity_during_observation','unknown')}`, warm process retained `{baseline.get('same_process_after_navigation','unknown')}`, app/browser data clear `{baseline.get('app_data_clear_command_dispatched','unknown')}`")
+navigation=baseline.get("provider_navigation",{})
+print(f"- Provider route: requested `{navigation.get('requested','unknown')}`, top-level navigation started/completed `{navigation.get('top_level_started','unknown')}/{navigation.get('top_level_completed','unknown')}`; post-navigation media association `{baseline.get('post_navigation_media_association','unknown')}`")
+print(f"- Time to first observed media-time progression: `{receipt.get('measurement_time_to_first_progress_status','unknown')}` after `{receipt.get('measurement_time_to_first_progress_observed_seconds','unknown')}` seconds from `adb am start -W` command start; this is not the exact page-request time")
+timing=receipt.get("startup_timing_breakdown",{})
+print(f"- ZNS timing stages (ms): browser setup→view `{timing.get('browser_session_configured_to_view_attached_ms','unknown')}`, view→navigation request `{timing.get('browser_view_attached_to_navigation_request_ms','unknown')}`, navigation→page start `{timing.get('navigation_request_to_page_start_ms','unknown')}`, page→outer player `{timing.get('page_start_to_outer_player_ms','unknown')}`, outer→embedded player `{timing.get('outer_player_to_embedded_helper_ms','unknown')}`, embedded→canplay `{timing.get('embedded_helper_to_canplay_ms','unknown')}`, page→first media progression `{timing.get('page_start_to_first_media_time_progression_ms','unknown')}`")
+transport=receipt.get("transport_observation",{})
+print(f"- Passive transport state: paused `{(transport.get('passive_player_state') or {}).get('paused','unknown')}`, muted `{(transport.get('passive_player_state') or {}).get('muted','unknown')}`, reported volume `{(transport.get('passive_player_state') or {}).get('reported_volume','unknown')}`; after wake paused/muted/reported volume `{(transport.get('after_wake_player_state') or {}).get('paused','unknown')}/{(transport.get('after_wake_player_state') or {}).get('muted','unknown')}/{(transport.get('after_wake_player_state') or {}).get('reported_volume','unknown')}`; wake boundary `{transport.get('boundary_status','unknown')}`; audio output `{transport.get('audio_output','not_tested')}")
+print(f"- Wake command/marker context/write/log capture: `{receipt.get('transport_wake_dispatch_command_status','unknown')}` / `{receipt.get('transport_wake_marker_context_status','unknown')}` / `{receipt.get('transport_wake_marker_write_command_status','unknown')}` / `{receipt.get('transport_wake_marker_log_capture_status','unknown')}")
+print(f"- Marker-bound route reload / media-session reactivation / cycle: `{transport.get('top_level_route_reload_observed_same_tab','unknown')}` / `{transport.get('browser_media_session_reactivation_after_boundary','unknown')}` / `{transport.get('browser_media_session_cycle_after_boundary','unknown')}`; player-state baseline/after status `{transport.get('passive_player_state_status','unknown')}/{transport.get('after_wake_player_state_status','unknown')}")
 print(f"- Navigation limits: `{limits.get('max_navigation_attempts',2)}` attempts, `{limits.get('max_recovery_attempts',1)}` recovery, `{limits.get('max_navigation_window_seconds_per_attempt',45)}s` window per attempt, `{limits.get('max_polls_per_attempt',15)}` polls")
 frame=receipt.get("frame_lifecycle",{})
 print("- Frame/helper observations: " + ", ".join(
@@ -404,11 +555,56 @@ grep -Fq "android.software.leanback" <<<"$FEATURES" || {
 export TV_EMULATOR_BOOT=yes
 
 STAGE=apk_install
+case "$COMPARISON_PHASE" in
+  cold_process)
+    adb install -r "$APK" >/dev/null
+    if adb shell am force-stop "$PACKAGE" >/dev/null 2>&1; then TV_FORCE_STOP_STATUS=yes; else TV_FORCE_STOP_STATUS=no; fi
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      TV_PROCESS_BEFORE=unknown
+      TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Cold-process baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
+      TV_PROCESS_BEFORE=running
+      echo "Cold-process baseline failed: process remained after force-stop" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+      TV_PROCESS_BEFORE=stopped
+    else
+      TV_PROCESS_BEFORE=unknown
+      echo "Cold-process baseline unknown: absence was not confirmed" >&2
+      exit 1
+    fi
+    ;;
+  warm_navigation)
+    read_process_state
+    if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+      TV_PROCESS_BEFORE=unknown
+      TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+      echo "Warm-navigation baseline unknown: process probe did not complete" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+      TV_PROCESS_BEFORE=stopped
+      echo "Warm-navigation baseline unavailable: app process was not running" >&2
+      exit 1
+    elif [[ "$CURRENT_PROCESS_STATE" != running ]]; then
+      TV_PROCESS_BEFORE=unknown
+      echo "Warm-navigation baseline unknown: running process was not confirmed" >&2
+      exit 1
+    fi
+    TV_PROCESS_BEFORE=running
+    TV_PROCESS_PID_BEFORE="$CURRENT_PROCESS_PID"
+    TV_PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"
+    ;;
+  standalone) adb install -r "$APK" >/dev/null ;;
+  *) echo "Unknown comparison phase" >&2; exit 2 ;;
+esac
 adb logcat -c
-adb install -r "$APK" >/dev/null
 export TV_APK_INSTALL=yes
 
 STAGE=launch
+TV_NAV_REQUEST_STARTED_SECONDS=$SECONDS
 if launch_output=$(adb shell am start -W -n "$ACTIVITY" -e url "$SOURCE_URL" 2>&1); then
   if grep -Eq '^Status:[[:space:]]*ok[[:space:]]*$' <<< "$launch_output"; then
     export TV_LAUNCH_STATUS=confirmed TV_APP_LAUNCH=yes
@@ -420,6 +616,30 @@ else
 fi
 unset launch_output
 [[ "$TV_LAUNCH_STATUS" == confirmed ]] || { echo "Activity launch outcome was not confirmed by am start -W" >&2; exit 1; }
+read_process_state
+if [[ "$CURRENT_PROCESS_DIAGNOSTIC" != success ]]; then
+  TV_PROCESS_AFTER=unknown
+  TV_PROCESS_DIAGNOSTIC_STATUS=unknown
+elif [[ "$CURRENT_PROCESS_STATE" == running ]]; then
+  TV_PROCESS_AFTER=running
+  if [[ -z "$TV_PROCESS_PID_EXPECTED" ]]; then TV_PROCESS_PID_EXPECTED="$CURRENT_PROCESS_PID"; fi
+  if [[ "$COMPARISON_PHASE" == warm_navigation ]]; then
+    [[ "$CURRENT_PROCESS_PID" == "$TV_PROCESS_PID_BEFORE" ]] && TV_PROCESS_ID_STABLE=yes || TV_PROCESS_ID_STABLE=no
+  fi
+elif [[ "$CURRENT_PROCESS_STATE" == absent ]]; then
+  TV_PROCESS_AFTER=stopped
+else
+  TV_PROCESS_AFTER=unknown
+fi
+if [[ "$COMPARISON_PHASE" != standalone && "$TV_PROCESS_AFTER" != running ]]; then
+  echo "App process was not observed after provider navigation" >&2
+  exit 1
+fi
+if [[ "$COMPARISON_PHASE" != standalone ]]; then
+  TV_PROCESS_MONITOR_ENABLED=yes
+  observe_process
+fi
+export TV_COMPARISON_PHASE="$COMPARISON_PHASE" TV_PROCESS_BEFORE TV_PROCESS_AFTER TV_PROCESS_ID_STABLE TV_TIME_TO_FIRST_ADVANCEMENT_OBSERVED_SECONDS
 
 STAGE=required_app_state
 # Keep the initial launch frame, then checkpoint each bounded navigation attempt.
@@ -448,6 +668,7 @@ fi
 capture_player_observations
 attempt1_before="$TV_CURRENT_ZNS_SNAPSHOT"
 wait_for_navigation_phase
+if [[ "$COMPARISON_PHASE" != standalone ]]; then TV_PROCESS_MONITOR_ENABLED=no; fi
 attempt1_polls="$TV_ATTEMPT_POLL_COUNT"
 attempt1_stop="$TV_ATTEMPT_STOP_OBSERVATION"
 capture_screenshot attempt-1-after
@@ -456,6 +677,7 @@ record_navigation_attempt 1 initial_navigation "$attempt1_stop" "$attempt1_polls
   "$attempt1_before" "$attempt1_after" "$TV_ATTEMPT1_BEFORE_SCREENSHOT" "$TV_ATTEMPT1_AFTER_SCREENSHOT"
 
 retry_reason=$(retry_reason_for_current_observation)
+if [[ "${TV_ZNS_SINGLE_ATTEMPT:-no}" == yes ]]; then retry_reason=; fi
 if [[ -n "$retry_reason" ]]; then
   # onNewIntent loads this same explicitly selected official URL into the active GeckoSession.
   capture_screenshot attempt-2-before
@@ -482,7 +704,59 @@ if [[ -n "$retry_reason" ]]; then
     "$attempt2_before" "$attempt2_after" "$TV_ATTEMPT2_BEFORE_SCREENSHOT" "$TV_ATTEMPT2_AFTER_SCREENSHOT"
 fi
 
-# Focus movement is not inferred from dispatched keys; process/activity/window are checked afterward.
+# Preserve a passive player-state baseline before using one directional key to
+# wake the provider's transport. The key does not toggle Play or mute state.
+capture_player_observations
+TV_TRANSPORT_BEFORE_SNAPSHOT="$TV_CURRENT_ZNS_SNAPSHOT"
+export TV_TRANSPORT_BEFORE_SNAPSHOT
+capture_screenshot transport-before
+marker_id=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+device_serial=$(timeout 3 adb get-serialno 2>/dev/null || true)
+if [[ "$device_serial" =~ ^[A-Za-z0-9._:-]{1,128}$ ]]; then
+    printf '%s' "$TV_TRANSPORT_BEFORE_SNAPSHOT" | python3 tools/player-lab/scripts/tv-zns-log-snapshot.py prepare-boundary \
+      --phase "$COMPARISON_PHASE" --device-serial "$device_serial" --marker-id "$marker_id" \
+      > "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE"
+    marker_fields=$(python3 - "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE" <<'PY'
+import json,re,sys
+try: value=json.load(open(sys.argv[1],encoding="utf-8"))
+except (OSError,ValueError): value={}
+fields=[value.get("marker_id"),value.get("phase"),value.get("device_fingerprint"),value.get("navigation_fingerprint"),value.get("tab_fingerprint")]
+valid=(value.get("status")=="prepared" and fields[1] in {"standalone","cold_process","warm_navigation"}
+       and re.fullmatch(r"[a-f0-9]{32}",str(fields[0]))
+       and all(re.fullmatch(r"[a-f0-9]{16}",str(item)) for item in fields[2:]))
+print("\t".join(("yes",*map(str,fields))) if valid else "no")
+PY
+    )
+    IFS=$'\t' read -r marker_ready marker_nonce marker_phase device_fingerprint nav_fingerprint tab_fingerprint <<< "$marker_fields"
+    if [[ "${marker_ready:-no}" == yes ]]; then
+      TV_TRANSPORT_MARKER_CONTEXT_STATUS=prepared
+      TV_TRANSPORT_MARKER_CONTEXT_REASON=prepared
+      marker_message="boundary marker=$marker_nonce phase=$marker_phase device=$device_fingerprint nav=$nav_fingerprint tab=$tab_fingerprint"
+      if adb shell "log -t KfTvTestInput '$marker_message'"; then TV_TRANSPORT_MARKER_WRITE_STATUS=written; else TV_TRANSPORT_MARKER_WRITE_STATUS=failed; fi
+    else
+      TV_TRANSPORT_MARKER_CONTEXT_REASON=$(python3 - "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE" <<'PY'
+import json,re,sys
+try: value=json.load(open(sys.argv[1],encoding="utf-8"))
+except (OSError,ValueError): value={}
+reason=value.get("reason","context_unavailable")
+print(reason if re.fullmatch(r"[a-z_]{1,64}",str(reason)) else "context_unavailable")
+PY
+)
+    fi
+else
+    TV_TRANSPORT_MARKER_CONTEXT_REASON=device_identity_unavailable
+fi
+if adb shell input keyevent KEYCODE_DPAD_RIGHT; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
+export TV_TRANSPORT_WAKE_DISPATCH TV_TRANSPORT_MARKER_CONTEXT_STATUS TV_TRANSPORT_MARKER_CONTEXT_REASON TV_TRANSPORT_MARKER_WRITE_STATUS
+sleep 1
+capture_screenshot transport-after
+  sleep 5
+  capture_player_observations "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE"
+TV_TRANSPORT_AFTER_SNAPSHOT="$TV_CURRENT_ZNS_SNAPSHOT"
+export TV_TRANSPORT_AFTER_SNAPSHOT
+
+# Keep the existing bounded directional-navigation check separate from the
+# single transport-wake observation above.
 STAGE=interaction_capture
 adb shell input keyevent KEYCODE_DPAD_DOWN
 adb shell input keyevent KEYCODE_DPAD_UP
