@@ -1,0 +1,128 @@
+{
+  "repository": "kenz-01/kulchaflo-tv-browser-mk2",
+  "source_commit": "47a7e3495ec9d227212e777f93c9d8bd440c2c6a",
+  "source_branch": "codex/issue31-google-tv-firebase-qualification",
+  "pr_number": 32,
+  "reviewed_base_commit": "f1bdb4ec436c62db5dc6692adead1a8e19c88266",
+  "architect_review_id": 6234788214,
+  "workflow_id": 412417539,
+  "workflow_path": ".github/workflows/tv-cloud-emulator-qualification.yml",
+  "workflow_inputs": {
+    "test_profile": "live-directory",
+    "system_image": "android-tv",
+    "evidence_mode": "summary-only"
+  },
+  "workflow_run_id": 47994287127,
+  "workflow_run_attempt": 1,
+  "workflow_conclusion": "success",
+  "workflow_started_at": "2026-12-08T05:26:35Z",
+  "workflow_completed_at": "2026-12-08T05:49:13Z",
+  "workflow_job_id": 147233748331,
+  "github_hosted_runner_label": "ubuntu-latest",
+  "workflow_steps": [
+    {
+      "name": "Set up job",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:40Z",
+      "completed_at": "2026-12-08T05:26:42Z"
+    },
+    {
+      "name": "Initialize fail-closed qualification receipt",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:42Z",
+      "completed_at": "2026-12-08T05:26:42Z"
+    },
+    {
+      "name": "Checkout candidate",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:42Z",
+      "completed_at": "2026-12-08T05:26:43Z"
+    },
+    {
+      "name": "Set up Java 17",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:43Z",
+      "completed_at": "2026-12-08T05:26:59Z"
+    },
+    {
+      "name": "Validate manual TV image selection",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:59Z",
+      "completed_at": "2026-12-08T05:26:59Z"
+    },
+    {
+      "name": "Enable Android emulator KVM",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:59Z",
+      "completed_at": "2026-12-08T05:26:59Z"
+    },
+    {
+      "name": "Assemble existing emulator-compatible GeckoView APK",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:26:59Z",
+      "completed_at": "2026-12-08T05:28:19Z"
+    },
+    {
+      "name": "Boot Android TV and run the selected on-demand test",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:28:19Z",
+      "completed_at": "2026-12-08T05:49:08Z"
+    },
+    {
+      "name": "Boot Google TV and run the same source/build comparison",
+      "conclusion": "skipped",
+      "started_at": "2026-12-08T05:49:08Z",
+      "completed_at": "2026-12-08T05:49:08Z"
+    },
+    {
+      "name": "Finalize ZNS receipt if prerequisites failed",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:49:08Z",
+      "completed_at": "2026-12-08T05:49:08Z"
+    },
+    {
+      "name": "Upload bounded qualification evidence",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:49:08Z",
+      "completed_at": "2026-12-08T05:49:09Z"
+    },
+    {
+      "name": "Upload baseline ZNS receipt for the existing trusted relay",
+      "conclusion": "skipped",
+      "started_at": "2026-12-08T05:49:09Z",
+      "completed_at": "2026-12-08T05:49:09Z"
+    },
+    {
+      "name": "Upload bounded navigation-attempt screenshots",
+      "conclusion": "skipped",
+      "started_at": "2026-12-08T05:49:09Z",
+      "completed_at": "2026-12-08T05:49:09Z"
+    },
+    {
+      "name": "Post Set up Java 17",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:49:09Z",
+      "completed_at": "2026-12-08T05:49:09Z"
+    },
+    {
+      "name": "Post Checkout candidate",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:49:09Z",
+      "completed_at": "2026-12-08T05:49:10Z"
+    },
+    {
+      "name": "Complete job",
+      "conclusion": "success",
+      "started_at": "2026-12-08T05:49:10Z",
+      "completed_at": "2026-12-08T05:49:10Z"
+    }
+  ],
+  "artifact_id": 16139119670,
+  "artifact_expires_at": "2026-12-09T05:49:08Z",
+  "artifact_size_bytes": 8793,
+  "artifact_digest": "sha256:2718e46e89f9cc289bd1b87b98989d2daf149ee99fc800fb4a5d366713b50797",
+  "receipt_sha256": {
+    "directory-sweep.json": "97fe0bf2af3f8f6c7e42dd692a097ada3012b32c57152aa32f988ddc7f02c398",
+    "environment.json": "29618145407a21cc187d26f4430a984b6fcd901cb5eb96b182f1f76e8fcf8f3b"
+  }
+}
