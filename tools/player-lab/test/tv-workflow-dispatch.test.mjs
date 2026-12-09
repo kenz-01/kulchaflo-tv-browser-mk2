@@ -53,17 +53,22 @@ function createDispatchSandbox() {
     chmodSync(stubPath, 0o755);
   }
 
-  writeFileSync(join(scriptsDir, 'tv-live-directory-sweep.py'), [
-    'import os',
-    'with open(os.environ["TV_ROUTE_LOG"], "a", encoding="utf-8") as stream: stream.write("live-directory\\n")',
-    'with open(os.environ["TV_PROFILE_RECEIPT"], "w", encoding="utf-8") as stream: stream.write("selected_profile=live-directory\\n")',
-    '',
-  ].join('\n'));
+  for (const [file, profile] of [
+    ['tv-live-directory-sweep.py', 'live-directory'],
+    ['tv-publisher-entry-comparison.py', 'publisher-entry'],
+  ]) {
+    writeFileSync(join(scriptsDir, file), [
+      'import os',
+      `with open(os.environ["TV_ROUTE_LOG"], "a", encoding="utf-8") as stream: stream.write("${profile}\\n")`,
+      `with open(os.environ["TV_PROFILE_RECEIPT"], "w", encoding="utf-8") as stream: stream.write("selected_profile=${profile}\\n")`,
+      '',
+    ].join('\n'));
+  }
 
   return root;
 }
 
-function runWorkflowCommand(root, profile) {
+function runWorkflowCommand(root, profile, target = 'android-tv') {
   const routeLog = join(root, 'routed-profiles.txt');
   const receipt = join(root, 'selected-profile-receipt.txt');
   const result = spawnSync('/usr/bin/sh', ['-c', workflowScriptCommand()], {
@@ -72,6 +77,7 @@ function runWorkflowCommand(root, profile) {
     env: {
       ...process.env,
       TV_TEST_PROFILE: profile,
+      TV_SYSTEM_TARGET: target,
       TV_ROUTE_LOG: routeLog,
       TV_PROFILE_RECEIPT: receipt,
     },
@@ -95,7 +101,7 @@ test('the actual workflow script command is one shell invocation and routes each
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s*(pull_request|push|schedule):/m);
 
-  for (const profile of ['qualification', 'zns', 'provider-comparison', 'live-directory']) {
+  for (const profile of ['qualification', 'zns', 'provider-comparison', 'live-directory', 'publisher-entry']) {
     const root = createDispatchSandbox();
     try {
       const {result, routeLog, receipt} = runWorkflowCommand(root, profile);
@@ -140,4 +146,15 @@ test('the whole-directory sweep is one Android TV profile with passive bounded e
   assert.match(liveDirectoryDispatcher, /--total-budget-seconds/);
   assert.match(liveDirectoryDispatcher, /--no-screenshots/);
   assert.match(liveDirectoryDispatcher, /live-directory\)/);
+});
+
+test('publisher entry refuses a Google TV target before handing off to the diagnostic script', () => {
+  const root = createDispatchSandbox();
+  try {
+    const {result, routeLog} = runWorkflowCommand(root, 'publisher-entry', 'google-tv');
+    assert.equal(result.status, 2);
+    assert.equal(readFileSync(routeLog, 'utf8'), '');
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
 });

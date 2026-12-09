@@ -12,6 +12,12 @@ case "$profile" in
   provider-comparison)
     exec bash tools/player-lab/scripts/tv-provider-comparison.sh
     ;;
+  publisher-entry)
+    [[ "${TV_SYSTEM_TARGET:-android-tv}" == android-tv ]] || exit 2
+    export TV_UNIVERSAL_APK_PATH="${TV_UNIVERSAL_APK_PATH:-app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk}"
+    export TV_REPORT_DIR="${TV_REPORT_DIR:-${RUNNER_TEMP:-/tmp}/tv-emulator-qualification}"
+    exec python3 tools/player-lab/scripts/tv-publisher-entry-comparison.py
+    ;;
   live-directory)
     apk="${TV_UNIVERSAL_APK_PATH:-app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk}"
     report="${TV_REPORT_DIR:-${RUNNER_TEMP:-/tmp}/tv-emulator-qualification/live-directory}"
