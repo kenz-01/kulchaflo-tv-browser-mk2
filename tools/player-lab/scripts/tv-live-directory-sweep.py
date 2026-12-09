@@ -90,7 +90,8 @@ def capture_observation(pid, timeout):
 
 
 def parse_observation(text, channel, capture_status="complete", *, observation_window_status="complete",
-                      process_continuity="unknown", expected_pid=None, route_command_status="success"):
+                      process_continuity="unknown", expected_pid=None, route_command_status="success",
+                      route_classifier=channel_route_id):
     """Reduce one cleared-logcat observation to route/tab/process-bound evidence."""
     if capture_status not in {"complete", "truncated", "incomplete", "missing_app_telemetry"}:
         capture_status = "incomplete"
@@ -116,7 +117,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
 
         if tag == "GvNav" and message.startswith(("page start ", "page stop ", "load error ")):
             url_match = re.search(r"\b(?:url|uri)=(https?://\S+)", message)
-            route_id = (channel_route_id(url_match.group(1)) or "other") if url_match else None
+            route_id = (route_classifier(url_match.group(1)) or "other") if url_match else None
             event = {"order": order, "timestamp": timestamp, "tab_id": tab_id, "pid": pid, "route_id": route_id}
             if message.startswith("page start "):
                 event["kind"] = "start"

@@ -160,8 +160,8 @@
       "country": "Trinidad and Tobago",
       "catalogRoute": "https://kulchaflo.com/channels/bizz-tv/",
       "runtimeProfile": "none-in-main",
-      "evidenceState": "draft-16-17",
-      "providerNotes": "Video.js family proposed in open drafts; no current-main channel helper found.",
+      "evidenceState": "publisher-identity-corrected",
+      "providerNotes": "Trinidad and Tobago broadcaster: bizzmedia.biz. Historical drafts target unrelated US biztv.com/Streamhoster; do not reuse that mapping. Current player technology is unverified.",
       "initialReadiness": {
         "officialNavigation": "not_tested",
         "playerDetection": "not_tested",
