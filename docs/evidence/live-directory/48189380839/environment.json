@@ -1,0 +1,99 @@
+{
+  "schema_version": 2,
+  "selected_system_image": "system-images/android-36/android-tv/x86_64",
+  "avd_image_target": "android-tv",
+  "avd_image_status": "resolved",
+  "avd_image_reason": "parsed",
+  "avd_image_target_candidates": [
+    "android-tv"
+  ],
+  "avd_name": "test",
+  "sdk_package_id": "system-images;android-36;android-tv;x86_64",
+  "system_image_source": "selected SDK package and verified runtime fingerprint/properties; AVD config corroborates when available",
+  "image_identity_status": "verified",
+  "runtime_image_identity_status": "yes",
+  "runtime_fingerprint_product": "sdk_google_atv64_x86_64",
+  "runtime_fingerprint_target": "android-tv",
+  "runtime_boot_completed": "yes",
+  "runtime_image_support_checks": {
+    "fingerprint_product": "yes",
+    "sdk_package_installed": "yes",
+    "sdk_license_accepted": "yes",
+    "package_service_ready": "yes",
+    "boot_completed": "yes",
+    "api_36": "yes",
+    "abi_x86_64": "yes",
+    "boot_device_emu64xa": "yes",
+    "leanback_feature": "yes"
+  },
+  "system_image_license": "android-sdk-license",
+  "sdk_package_installed": "yes",
+  "sdk_package_version": "4",
+  "sdk_license_accepted": "yes",
+  "package_service": {
+    "status": "ready",
+    "polls_used": 1,
+    "poll_limit": 4,
+    "poll_statuses": [
+      "success"
+    ],
+    "last_command_status": "success"
+  },
+  "api": "36",
+  "abi": "x86_64",
+  "device": "emu64xa",
+  "build_fingerprint": "google/sdk_google_atv64_x86_64/emu64xa:16/BT2A.260319.001/15058170:user/dev-keys",
+  "boot_property_command_status": {
+    "api": "success",
+    "abi": "success",
+    "device": "success",
+    "build": "success",
+    "boot_completed": "success"
+  },
+  "leanback_feature": "yes",
+  "leanback_feature_command_status": "success",
+  "home_resolver": {
+    "status": "ambiguous",
+    "package": "unknown",
+    "component": "unknown",
+    "command_status": "success"
+  },
+  "leanback_resolver": {
+    "status": "ambiguous",
+    "package": "unknown",
+    "component": "unknown",
+    "command_status": "success"
+  },
+  "launcher_qualification_status": "INCOMPLETE",
+  "launcher_qualification_reason": "home_or_leanback_not_resolved",
+  "home_launcher_package": "unknown",
+  "home_launcher_component": "unknown",
+  "source_commit": "b4761e861d5fbba0b0e2438e8e1607cfd1ac2100",
+  "workflow_run_id": "48189380839",
+  "workflow_run_attempt": "1",
+  "universal_apk_sha256": "d6c4053197cf26ff33b69880fef50ae7d69b845b6bf1b27df1a89a92b68ad98c",
+  "workflow_build_apk_sha256": "d6c4053197cf26ff33b69880fef50ae7d69b845b6bf1b27df1a89a92b68ad98c",
+  "workflow_build_apk_match": "yes",
+  "essential_checks": {
+    "selected_image_target": "yes",
+    "avd_image_target": "yes",
+    "runtime_image_identity": "yes",
+    "sdk_package_installed": "yes",
+    "sdk_license_accepted": "yes",
+    "package_service_ready": "yes",
+    "boot_completed": "yes",
+    "api_36": "yes",
+    "abi_x86_64": "yes",
+    "boot_device_emu64xa": "yes",
+    "boot_fingerprint_available": "yes",
+    "leanback_feature": "yes",
+    "apk_hash_available": "yes",
+    "commit_available": "yes",
+    "matches_workflow_build_apk": "yes"
+  },
+  "essential_prerequisites_status": "PASS",
+  "diagnostics_allowed": true,
+  "qualification_status": "INCOMPLETE",
+  "playback_acceptance": "not_tested",
+  "physical_bravia_acceptance": "not_tested"
+}
