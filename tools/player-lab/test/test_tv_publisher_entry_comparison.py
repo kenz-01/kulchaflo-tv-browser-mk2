@@ -28,8 +28,9 @@ def line(time, tag, message, pid="100"):
 CATALOG_LOG = line(0, "GvNav", f"page start tabId=test-tab url={CATALOG}")
 
 
-def focus(seconds, status, tab="test-tab", nonce=NONCE, pid="100"):
-    return line(seconds, "GvInput", f"publisher entry focus tabId={tab} nonce={nonce} status={status}", pid)
+def focus(seconds, status, tab="test-tab", nonce=NONCE, pid="100", action=None, next_move="none"):
+    action = action or ("activate" if status in {"confirmed", "selection_changed"} else "down")
+    return line(seconds, "GvInput", f"publisher entry focus tabId={tab} nonce={nonce} status={status} action={action} next={next_move}", pid)
 
 
 START = line(20, "GvNav", f"page start tabId=test-tab url={PUBLISHER}")
@@ -42,28 +43,27 @@ REFERENCE = {"tab": "test-tab", "pid": "100", "navigation_epoch": float(BASE)}
 
 
 class ActivationTests(unittest.TestCase):
-    def activate(self, selected, final, capture_status="complete"):
+    def activate(self, selected, final, capture_status="complete", extra_moves=None):
         runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda seconds: None)
         catalog = {"navigation_reference": REFERENCE, "navigation_status": "completed",
                    "route_transition_status": "none_observed", "measurement_status": "measured"}
+        dumps = [("complete", "\n".join([CATALOG_LOG, *selected]))]
+        dumps += extra_moves or []
+        dumps += [(capture_status, "\n".join([CATALOG_LOG, *selected, *final]))] if final else dumps * 4
+        epochs = [BASE + 15] + ([BASE + 15 + i for i in range(1, 8)] if extra_moves else [BASE + 18.001])
         with (patch.object(runner, "continuity", return_value=True),
-              patch.object(runner, "capture", side_effect=[
-                  ("complete", "\n".join([CATALOG_LOG, *selected]))
-              ] * 4 if not final else [
-                  ("complete", "\n".join([CATALOG_LOG, *selected])),
-                  (capture_status, "\n".join([CATALOG_LOG, *selected, *final])),
-              ]),
+              patch.object(runner, "capture", side_effect=dumps),
+              patch.object(runner, "device_epoch", side_effect=epochs),
               patch.object(runner, "wait", return_value="complete"),
               patch.object(comparison.secrets, "token_hex", return_value=NONCE),
-              patch.object(runner, "adb", side_effect=lambda *args, **kwargs: {
-                  "status": "success", "stdout": f"{BASE + 18}.001000000"} ) as adb):
+              patch.object(runner, "adb", return_value={"status": "success"}) as adb):
             result = runner.activate(PROVIDER, catalog, {})
         keys = [call.args for call in adb.call_args_list if "keyevent" in call.args]
         return result, keys
 
     def test_verified_anchor_gets_exactly_one_center_and_preserves_media_boundary(self):
         result, keys = self.activate([focus(16, "verified")], [focus(19, "confirmed"), START, *BROWSER])
-        self.assertEqual(keys, [("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")])
+        self.assertEqual([key[-1] for key in keys], ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
         self.assertEqual(result["media_time_progression"], "observed")
         self.assertEqual(result["activation_recheck"], "confirmed")
 
@@ -74,22 +74,31 @@ class ActivationTests(unittest.TestCase):
                          [focus(16, "verified"), focus(17, "verified")], []):
             with self.subTest(selected=selected):
                 result, keys = self.activate(selected, [])
-                self.assertEqual(keys, [])
-                self.assertEqual(result["status"], "official_link_activation_unavailable")
+                self.assertEqual([key[-1] for key in keys], ["KEYCODE_DPAD_DOWN"])
+                self.assertIn(result["status"], {"official_link_unreachable_via_normal_focus",
+                                                "normal_site_focus_not_observed"})
 
     def test_key_success_and_publisher_navigation_without_recheck_do_not_qualify(self):
         for messages in ([focus(19, "selection_changed"), START, *BROWSER],
                          [START, focus(20, "confirmed"), *BROWSER]):
             result, keys = self.activate([focus(16, "verified")], messages)
-            self.assertEqual(len(keys), 1)
+            self.assertEqual(len(keys), 2)
             self.assertEqual(result["key_dispatch_status"], "success")
-            self.assertEqual(result["activation_recheck"], "unverified")
+            self.assertIn(result["activation_recheck"], {"unverified", "selection_changed"})
             self.assertEqual(result["media_time_progression"], "unknown")
+
+    def test_eight_move_budget_reports_unreachable_without_center(self):
+        first = focus(15.5, "unavailable", next_move="down")
+        rest = [("complete", "\n".join([CATALOG_LOG, focus(15.5 + i, "unavailable", next_move="down")]))
+                for i in range(1, 8)]
+        result, keys = self.activate([first], [], extra_moves=rest)
+        self.assertEqual(result["status"], "official_link_unreachable_via_normal_focus")
+        self.assertEqual([key[-1] for key in keys], ["KEYCODE_DPAD_DOWN"] * 8)
 
     def test_truncated_post_dispatch_capture_cannot_qualify(self):
         result, keys = self.activate([focus(16, "verified")],
                                      [focus(19, "confirmed"), START, *BROWSER], "truncated")
-        self.assertEqual(len(keys), 1)
+        self.assertEqual(len(keys), 2)
         self.assertEqual(result["status"], "publisher_observation_unqualified")
 
 

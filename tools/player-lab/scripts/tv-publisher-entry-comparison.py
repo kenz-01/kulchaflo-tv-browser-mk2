@@ -17,24 +17,26 @@ PROVIDERS = ("zns-tv", "telemicro-canal-5", "rht-radio-haute-tension-tv", "bizz-
 DIRECT_SECONDS = POST_SECONDS = 60
 CATALOG_SECONDS = 15
 DIAGNOSTIC_SECONDS = 1200
+MAX_FOCUS_MOVES = 8
 FOCUS_LINE = re.compile(r"KfMkIIGV:GvInput:\s+publisher entry focus tabId=([\w-]+) "
-                        r"nonce=([a-f0-9]{32}) status=(verified|unavailable|confirmed|selection_changed)$")
+                        r"nonce=([a-f0-9]{32}) status=(verified|unavailable|confirmed|selection_changed) "
+                        r"action=(up|down|left|right|activate) next=(up|down|left|right|none)$")
 
 
 class Blocked(Exception):
     pass
 
 
-def focus_epoch(log, reference, nonce, status, after, before=None):
+def focus_receipt(log, reference, nonce, action, after, before=None):
     matches = []
     for index, line in enumerate(log.splitlines()):
         header = sweep.LOG_HEADER.match(line)
         focus = FOCUS_LINE.match(line, header.end()) if header else None
-        if (focus and focus.groups() == (reference["tab"], nonce, status)
+        if (focus and focus.group(1, 2, 4) == (reference["tab"], nonce, action)
                 and header[2] == reference["pid"]):
             epoch = float(header[1])
             if epoch > after and (before is None or (epoch <= before["epoch"] and index < before["index"])):
-                matches.append(epoch)
+                matches.append((epoch, focus[3], focus[5]))
     return matches[0] if len(matches) == 1 else None
 
 
@@ -123,6 +125,13 @@ class Comparison:
                     observation["passive_same_tab_publisher_start"] = "not_observed"
         return observation
 
+    def device_epoch(self):
+        result = self.adb("shell", "date", "+%s.%N")
+        value = result["stdout"].strip()
+        if result["status"] == "success" and re.fullmatch(r"\d{10}\.\d{3,9}", value):
+            return float(value)
+        return None
+
     def activate(self, provider, catalog, row):
         reference = catalog["navigation_reference"]
         if (catalog["navigation_status"] != "completed"
@@ -139,32 +148,52 @@ class Comparison:
                          "--es", "tv_publisher_entry_probe", nonce)
         if probe["status"] != "success":
             return {"status": "focus_probe_command_failed"}
-        # This polls for the one probe receipt. It never repeats the probe or input.
+        direction = "down"
+        moves = []
         selected = None
-        for _ in range(4):
-            status, log = self.capture(pid)
-            if status != "complete":
-                return {"status": "focus_capture_" + status}
-            selected = focus_epoch(log, reference, nonce, "verified", reference["navigation_epoch"])
-            if selected or focus_epoch(log, reference, nonce, "unavailable", reference["navigation_epoch"]):
+        for _ in range(MAX_FOCUS_MOVES):
+            if self.remaining() < POST_SECONDS + 15:
+                raise Blocked("insufficient_budget_for_activation")
+            boundary = self.device_epoch()
+            if boundary is None or boundary <= reference["navigation_epoch"]:
+                return {"status": "focus_timestamp_unavailable", "directional_moves": moves}
+            moves.append(direction)
+            result = self.adb("shell", "input", "keyevent", "KEYCODE_DPAD_" + direction.upper())
+            if result["status"] != "success":
+                return {"status": "directional_dispatch_failed", "directional_moves": moves}
+            receipt = None
+            for _ in range(4):
+                status, log = self.capture(pid)
+                if status != "complete":
+                    return {"status": "focus_capture_" + status, "directional_moves": moves}
+                starts = [event for event in _events(log) if event["message"].startswith("page start ")]
+                if len(starts) != 1 or starts[0]["epoch"] != reference["navigation_epoch"]:
+                    return {"status": "catalog_navigation_changed", "directional_moves": moves}
+                receipt = focus_receipt(log, reference, nonce, direction, boundary)
+                if receipt:
+                    break
+                self.sleep(min(0.5, self.remaining()))
+            if not receipt:
+                return {"status": "normal_site_focus_not_observed", "directional_moves": moves}
+            if receipt[1] == "verified":
+                selected = receipt[0]
                 break
-            self.sleep(min(0.5, self.remaining()))
-        starts = [event for event in _events(log) if event["message"].startswith("page start ")]
-        if (not selected or len(starts) != 1 or starts[0]["epoch"] != reference["navigation_epoch"]
-                or not self.continuity(pid)):
-            return {"status": "official_link_activation_unavailable"}
-        epoch = self.adb("shell", "date", "+%s.%N")
-        raw_epoch = epoch["stdout"].strip()
-        if epoch["status"] != "success" or not re.fullmatch(r"\d{10}\.\d{3,9}", raw_epoch):
-            return {"status": "pre_dispatch_timestamp_unavailable"}
-        boundary = float(raw_epoch)
-        if boundary <= selected:
-            return {"status": "pre_dispatch_timestamp_unordered"}
+            if receipt[2] == "none":
+                break
+            direction = receipt[2]
+        if selected is None:
+            return {"status": "official_link_unreachable_via_normal_focus", "directional_moves": moves}
+        if not self.continuity(pid):
+            return {"status": "catalog_pid_changed", "directional_moves": moves}
+        boundary = self.device_epoch()
+        if boundary is None or boundary <= selected:
+            return {"status": "pre_dispatch_timestamp_unavailable_or_unordered", "directional_moves": moves}
 
         started = self.clock()
         dispatch = self.adb("shell", "input", "keyevent", "KEYCODE_DPAD_CENTER")
         row["official_link"] = {"status": "observation_pending", "key_dispatch_status": dispatch["status"],
-                                "selected_anchor": "verified", "pre_dispatch_epoch": boundary}
+                                "selected_anchor": "verified", "pre_dispatch_epoch": boundary,
+                                "directional_moves": moves}
         if dispatch["status"] != "success":
             return {**row["official_link"], "status": "key_dispatch_failed"}
         window = self.wait(started, POST_SECONDS)
@@ -172,7 +201,10 @@ class Comparison:
         starts = [event for event in _events(log) if event["message"].startswith("page start ")
                   and event["epoch"] is not None and event["epoch"] > boundary]
         first_start = starts[0] if starts else None
-        confirmed = status == "complete" and focus_epoch(log, reference, nonce, "confirmed", boundary, first_start)
+        activation = focus_receipt(log, reference, nonce, "activate", boundary)
+        bounded_activation = (focus_receipt(log, reference, nonce, "activate", boundary, first_start)
+                              if first_start else None)
+        confirmed = status == "complete" and bounded_activation == activation and activation and activation[1] == "confirmed"
         observation = observe_entry(
             log, provider, "official_link", expected_pid=pid, capture_status=status,
             observation_window_status=window, command_status=dispatch["status"],
@@ -184,7 +216,9 @@ class Comparison:
                   and observation["measurement_status"] == "measured"
                   else "publisher_observation_unqualified")
         return {**row["official_link"], **observation, "status": status,
-                "activation_recheck": "confirmed" if confirmed else "unverified",
+                "activation_recheck": ("confirmed" if confirmed else "selection_changed"
+                                       if status == "complete" and activation and activation[1] == "selection_changed"
+                                       else "unverified"),
                 "window_target_seconds": POST_SECONDS,
                 "elapsed_through_capture_seconds": round(self.clock() - started, 3)}
 

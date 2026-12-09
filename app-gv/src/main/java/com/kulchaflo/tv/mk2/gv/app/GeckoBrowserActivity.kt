@@ -657,7 +657,6 @@ class GeckoBrowserActivity : AppCompatActivity(), GvTabController.Listener {
     private data class PublisherEntryProbe(val session: GeckoSession, val catalog: String, val nonce: String)
 
     private var publisherEntryProbe: PublisherEntryProbe? = null
-    private var consumePublisherProbeKeyUp = false
 
     private fun handlePublisherEntryProbeIntent(intent: Intent): Boolean {
         if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "universal") return false
@@ -666,7 +665,6 @@ class GeckoBrowserActivity : AppCompatActivity(), GvTabController.Listener {
         val tab = tabController.getActiveTab() ?: return true
         if (!nonce.matches(Regex("[a-f0-9]{32}")) || publisherEntryRoute(tab.url) == null) return true
         publisherEntryProbe = PublisherEntryProbe(tab.session, tab.url, nonce)
-        dispatchKulchaFloSiteFocusAction(tab.session, tab.url, "publisher-select", nonce)
         return true
     }
 
@@ -676,25 +674,6 @@ class GeckoBrowserActivity : AppCompatActivity(), GvTabController.Listener {
         "https://kulchaflo.com/channels/rht-radio-haute-tension-tv/" -> "https://rhtguadeloupe.fr/live-video/"
         "https://kulchaflo.com/channels/bizz-tv/" -> "https://bizzmedia.biz/"
         else -> null
-    }
-
-    private fun handlePublisherEntryProbeKey(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && event.keyCode != KeyEvent.KEYCODE_ENTER) return false
-        if (event.action == KeyEvent.ACTION_UP && consumePublisherProbeKeyUp) {
-            consumePublisherProbeKeyUp = false
-            return true
-        }
-        val probe = publisherEntryProbe ?: return false
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-        publisherEntryProbe = null
-        consumePublisherProbeKeyUp = true
-        val active = tabController.getActiveTab()
-        if (active != null && active.session === probe.session && active.url == probe.catalog &&
-            tabsOverlay.visibility != View.VISIBLE && !promotedMediaPlayer.isPromoted()
-        ) {
-            dispatchKulchaFloSiteFocusAction(probe.session, probe.catalog, "activate", probe.nonce)
-        }
-        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -720,7 +699,6 @@ class GeckoBrowserActivity : AppCompatActivity(), GvTabController.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (handlePublisherEntryProbeKey(event)) return true
         maybeScheduleCvmVimeoDiagnosticAfterKeyAttempt(event)
         if (maybeHandleCaribVisionPlayAssistOk(event)) {
             return true
@@ -10480,7 +10458,8 @@ return changed>0;
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "activate"
             else -> return false
         }
-        dispatchKulchaFloSiteFocusAction(activeTab.session, activeUrl, action)
+        val probe = publisherEntryProbe?.takeIf { it.session === activeTab.session && it.catalog == activeUrl }
+        dispatchKulchaFloSiteFocusAction(activeTab.session, activeUrl, action, probe?.nonce)
         GvLogger.i("GvInput", "site focus key dispatched action=$action keyCode=${event.keyCode} url=$activeUrl")
         return true
     }
@@ -11526,55 +11505,64 @@ return changed>0;
                 var matchingPublisherAnchors=function(){
                   return Array.from(document.querySelectorAll('a[href]')).filter(publisherMatches);
                 };
-                var publisherReceipt=function(status){
-                  window.prompt(promptPrefix+JSON.stringify({type:'publisher-entry-focus',phase:status,
-                    pageUrl:location.href,nonce:publisherNonce}),'');
+                var publisherReceipt=function(status,next){
+                  try{
+                    window.prompt(promptPrefix+JSON.stringify({type:'publisher-entry-focus',phase:status,
+                      pageUrl:location.href,nonce:publisherNonce,action:action,next:next||'none'}),'');
+                  }catch(_){}
                 };
-                if(publisherNonce&&location.href!==pageUrl){return;}
-                if(action==='publisher-select'){
-                  delete state.publisherSelection;
-                  var anchors=matchingPublisherAnchors();
-                  if(anchors.length!==1){publisherReceipt('unavailable');return;}
-                  for(var ri=0;ri<rails.length;ri++){
-                    var ii=rails[ri].items.findIndex(function(item){return anchorFor(item)===anchors[0];});
-                    if(ii<0){continue;}
-                    var item=focusItem(ri,ii,'rail-index','publisher-select');
-                    if(item&&document.querySelector('[data-kf-tv-focused="1"]')===item&&
-                       anchorFor(item)===anchors[0]&&publisherMatches(anchors[0])){
-                      state.publisherSelection={nonce:publisherNonce,item:item,anchor:anchors[0],href:anchors[0].href};
+                var observePublisherFocus=function(){
+                  if(!publisherNonce||location.href!==pageUrl){return;}
+                  try{
+                    delete state.publisherSelection;
+                    var item=document.querySelector('[data-kf-tv-focused="1"]');
+                    var anchor=anchorFor(item);
+                    var matches=matchingPublisherAnchors();
+                    if(matches.length===1&&anchor===matches[0]){
+                      state.publisherSelection={nonce:publisherNonce,item:item,anchor:anchor,href:anchor.href};
                       publisherReceipt('verified');
                       return;
                     }
-                    break;
-                  }
-                  publisherReceipt('unavailable');
-                  return;
-                }
+                    // Use the same rails as the visitor, with no change to focus.
+                    var from=rails.findIndex(function(rail){return rail.items.includes(item);});
+                    var to=matches.length===1?rails.findIndex(function(rail){
+                      return rail.items.some(function(candidate){return anchorFor(candidate)===matches[0];});
+                    }): -1;
+                    var next='none';
+                    if(from>=0&&to>=0){
+                      if(from!==to){next=to>from?'down':'up';}
+                      else{
+                        var items=rails[to].items;
+                        var targetIndex=items.findIndex(function(candidate){return anchorFor(candidate)===matches[0];});
+                        next=targetIndex>items.indexOf(item)?'right':'left';
+                      }
+                    }
+                    publisherReceipt('unavailable',next);
+                  }catch(_){publisherReceipt('unavailable');}
+                };
+                try{
                 if(!rails.length||!rails[0].items.length){
                   window.prompt(promptPrefix+JSON.stringify({type:'kulchaflo-site-focus',phase:'empty',pageUrl:pageUrl,action:action,mode:'rail-index',railCount:0,count:0,target:'none'}),'');
                   return;
                 }
                 if(action==='activate'){
                   var target=(rails[activeRail]&&rails[activeRail].items[activeItem])||null;
-                  if(publisherNonce){
-                    var selection=state.publisherSelection;
-                    delete state.publisherSelection;
-                    var anchor=anchorFor(target);
-                    var matches=matchingPublisherAnchors();
-                    if(!selection||selection.nonce!==publisherNonce||target!==current||
-                       selection.item!==target||selection.anchor!==anchor||!publisherMatches(anchor)||
-                       matches.length!==1||matches[0]!==anchor||selection.href!==anchor.href){
-                      publisherReceipt('selection_changed');
-                      return;
-                    }
-                    publisherReceipt('confirmed');
-                    window.location.href=selection.href;
-                    return;
-                  }
                   if(target){
                     focusItem(activeRail,activeItem,'rail-index','activate');
                     var nestedAnchor=(target.querySelector&&target.querySelector('a[href]'))||null;
                     var href=(target.href||(target.closest&&target.closest('a[href]')&&target.closest('a[href]').href)||(nestedAnchor&&nestedAnchor.href)||'');
+                    if(publisherNonce&&location.href===pageUrl){
+                      try{
+                        var selection=state.publisherSelection;
+                        delete state.publisherSelection;
+                        var anchor=anchorFor(target);
+                        var matches=matchingPublisherAnchors();
+                        var confirmed=selection&&selection.nonce===publisherNonce&&target===current&&
+                          selection.item===target&&selection.anchor===anchor&&matches.length===1&&
+                          matches[0]===anchor&&selection.href===href&&href===anchor.href;
+                        publisherReceipt(confirmed?'confirmed':'selection_changed');
+                      }catch(_){publisherReceipt('selection_changed');}
+                    }
                     if(href){window.location.href=href;}else{try{target.click();}catch(_){try{target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));}catch(__){}}}
                   }else{
                     window.prompt(promptPrefix+JSON.stringify({type:'kulchaflo-site-focus',phase:'activate',pageUrl:pageUrl,action:action,mode:'rail-index',railIndex:activeRail,itemIndex:activeItem,railCount:rails.length,count:0,target:'none'}),'');
@@ -11606,6 +11594,9 @@ return changed>0;
                   var nextIndex=(remembered!==undefined)?Math.max(0,Math.min(Number(remembered),nextItems.length-1)):closestIndex(nextItems,rails[activeRail].items[activeItem]);
                   focusItem(nextRail,nextIndex,'rail-index-vertical','move');
                   return;
+                }
+                }finally{
+                  if(action!=='activate'){observePublisherFocus();}
                 }
               }catch(e){
                 try{window.prompt(${JSONObject.quote(PROMPT_PREFIX)}+JSON.stringify({type:'kulchaflo-site-focus',phase:'error',pageUrl:${JSONObject.quote(pageUrl)},action:${JSONObject.quote(action)},error:String(e&&e.message||e)}),'');}catch(_){}
@@ -13474,11 +13465,16 @@ return changed>0;
             if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "universal") return
             val current = tabController.getActiveTab() ?: return
             val nonce = payload.optString("nonce")
-            if (current.session !== session || current.url != pageUrl || publisherEntryRoute(pageUrl) == null ||
-                !nonce.matches(Regex("[a-f0-9]{32}")) ||
-                phase !in setOf("verified", "unavailable", "confirmed", "selection_changed")
+            val probe = publisherEntryProbe ?: return
+            val action = payload.optString("action")
+            val next = payload.optString("next")
+            if (current.session !== session || probe.session !== session || current.url != pageUrl ||
+                probe.catalog != pageUrl || probe.nonce != nonce ||
+                action !in setOf("left", "right", "up", "down", "activate") ||
+                next !in setOf("left", "right", "up", "down", "none") ||
+                phase !in (if (action == "activate") setOf("confirmed", "selection_changed") else setOf("verified", "unavailable"))
             ) return
-            GvLogger.i("GvInput", "publisher entry focus tabId=${current.id} nonce=$nonce status=$phase")
+            GvLogger.i("GvInput", "publisher entry focus tabId=${current.id} nonce=$nonce status=$phase action=$action next=$next")
             return
         }
         if (type == "kulchaflo-site-focus") {
