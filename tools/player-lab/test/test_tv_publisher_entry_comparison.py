@@ -112,10 +112,11 @@ class TransportEvidenceTests(unittest.TestCase):
         reference = {"pid": "100", "tab": "test-tab", "navigation_epoch": float(BASE)}
         state_before = line(1, "GvMedia", "zns helper phase=zns-embedded-observed mode=browser-first tabId=test-tab ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true")
         state_after = line(3, "GvMedia", "zns media event=playing tabId=test-tab ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true")
+        media_play = line(3.5, "GvBrowserMedia", "browser media play tabId=test-tab")
         positions = [line(4, "GvBrowserMedia", "browser media position tabId=test-tab position=5 duration=500 rate=1"),
                      line(8, "GvBrowserMedia", "browser media position tabId=test-tab position=9 duration=500 rate=1")]
         initial_log = "\n".join([line(0, "GvNav", f"page start tabId=test-tab url={PUBLISHER}"), state_before])
-        after_log = "\n".join([initial_log, state_after, *positions])
+        after_log = "\n".join([initial_log, state_after, media_play, *positions])
         probe = {"state": "running", "pid": "100", "diagnostic_status": "success", "probe_method": "ps_fallback",
                  "pidof_diagnostic_status": "command_unavailable", "fallback_status": "success"}
         screens = []
@@ -134,7 +135,10 @@ class TransportEvidenceTests(unittest.TestCase):
                                                  "media_session_cycle": "not_observed"})
         self.assertEqual(screens, ["passive", "after-wake", "settled"])
         self.assertEqual(result["passive_accessible_player_state"]["muted"], True)
+        self.assertEqual(result["passive_browser_media_session_state"]["playback_state"], "unknown")
         self.assertEqual(result["immediate_after_wake_player_state"]["status"], "observed")
+        self.assertEqual(result["immediate_after_wake_browser_media_session_state"]["playback_state"], "playing")
+        self.assertEqual(result["settled_browser_media_session_state"]["playback_state"], "playing")
         self.assertEqual(result["post_input_media_time_progression"]["status"], "observed")
         self.assertEqual(result["actual_audible_output"], "not_tested")
         self.assertEqual(result["process_probes"]["before_wake"]["probe_method"], "ps_fallback")
@@ -161,10 +165,12 @@ class TransportEvidenceTests(unittest.TestCase):
         self.assertEqual(result["settled_player_state"]["status"], "unknown")
         self.assertEqual(result["post_input_media_time_progression"]["status"], "unknown")
         self.assertEqual(result["passive_accessible_player_state"]["status"], "not_instrumented_for_provider")
+        self.assertEqual(result["passive_browser_media_session_state"]["status"], "unknown")
+        self.assertEqual(result["immediate_after_wake_browser_media_session_state"]["status"], "unknown")
 
 
 class ComparisonFlowTests(unittest.TestCase):
-    def run_comparison(self, *, control=True, match=True):
+    def run_comparison(self, *, control=True, match=True, capture=True, progression=True):
         trace = []
 
         class Fake:
@@ -189,11 +195,11 @@ class ComparisonFlowTests(unittest.TestCase):
 
             def cold(self, provider, mode, url, seconds):
                 trace.append((provider, mode, seconds))
-                return {"navigation_status": "completed", "measurement_status": "measured",
+                return {"navigation_status": "completed", "measurement_status": "measured" if capture else "incomplete",
                         "route_event_association": "associated",
                         "process_continuity_status": "cold_process_launched",
                         "media_telemetry_presence_status": "observed" if control else "unknown",
-                        "media_time_progression": "observed" if control else "unknown"}
+                        "media_time_progression": "observed" if progression else "not_observed_in_window"}
 
             def activate(self, provider, catalog, row):
                 trace.append((provider, "activate"))
@@ -216,11 +222,27 @@ class ComparisonFlowTests(unittest.TestCase):
                                      [(provider, "direct", 60), (provider, "catalog", 15), (provider, "activate")]])
         self.assertEqual(comparison.POST_SECONDS, 60)
 
-    def test_missing_control_telemetry_stops_following_providers(self):
+    def test_missing_zns_player_telemetry_keeps_other_providers_independent(self):
         receipt, trace = self.run_comparison(control=False)
-        self.assertEqual(receipt["blocker"], "zns_direct_measurement_control_unqualified")
-        self.assertEqual(trace[-1], ("zns-tv", "activate"))
-        self.assertEqual(receipt["providers"]["bizz-tv"]["status"], "not_attempted")
+        self.assertEqual(trace[2:], [event for provider in comparison.PROVIDERS for event in
+                                     [(provider, "direct", 60), (provider, "catalog", 15), (provider, "activate")]])
+        self.assertEqual(receipt["comparison_qualification"], "independent_observations_only")
+        self.assertEqual(receipt["providers"]["telemicro-canal-5"]["qualification_scope"],
+                         "independent_observation_only_zns_control_unqualified")
+        self.assertEqual(receipt["providers"]["bizz-tv"]["status"], "observed")
+
+    def test_nonprogressing_but_measured_zns_control_qualifies_measurement_only(self):
+        receipt, _ = self.run_comparison(control=True, progression=False)
+        self.assertTrue(receipt["zns_control_qualified"])
+        self.assertEqual(receipt["zns_control"]["media_time_progression"], "not_observed_in_window")
+        self.assertEqual(receipt["comparison_qualification"], "paired_measurement_qualified")
+
+    def test_unqualified_zns_capture_stops_dependent_route_work(self):
+        receipt, trace = self.run_comparison(capture=False)
+        self.assertEqual(receipt["blocker"], "zns_direct_capture_control_unqualified")
+        self.assertEqual(trace[2:], [("zns-tv", "direct", 60)])
+        self.assertEqual(receipt["comparison_qualification"], "capture_unqualified")
+        self.assertEqual(receipt["providers"]["telemicro-canal-5"]["status"], "not_attempted")
 
     def test_preserved_run_484_receipt_stays_inconclusive_and_records_unattempted_routes(self):
         fixture = Path(__file__).with_name("fixtures") / "publisher-entry-48446181555.json"

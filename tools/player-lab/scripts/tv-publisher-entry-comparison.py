@@ -12,7 +12,8 @@ from pathlib import Path
 
 from tv_pid_logcat import capture_pid_logcat
 from tv_publisher_entry import (PUBLISHERS, _events, classify_entry, media_progression_after_boundary,
-                                media_session_events_after_boundary, observe_entry, scoped_player_state,
+                                browser_media_session_state, media_session_events_after_boundary,
+                                observe_entry, scoped_player_state,
                                 sweep)
 
 PROVIDERS = ("zns-tv", "telemicro-canal-5", "rht-radio-haute-tension-tv", "bizz-tv")
@@ -122,6 +123,8 @@ class Comparison:
         passive_capture_status, passive_log = self.capture(pid)
         passive_state = scoped_player_state(passive_log, provider, reference,
                                             capture_status=passive_capture_status)
+        passive_media_session = browser_media_session_state(
+            passive_log, provider, reference, capture_status=passive_capture_status)
         before_probe = self.process_receipt(self.pid())
         before_continuity = (before_probe["state"] == "running" and before_probe["diagnostic_status"] == "success"
                              and before_probe["pid"] == pid)
@@ -137,6 +140,11 @@ class Comparison:
                            else {"status": "unknown", "reason": "marker_unavailable_or_key_dispatch_failed",
                                  "muted": None, "volume": None, "volume_state": "unknown",
                                  "paused": None, "autoplay": None, "actual_audible_output": "not_tested"})
+        immediate_media_session = (browser_media_session_state(
+            immediate_log, provider, reference, capture_status=immediate_capture_status, after_epoch=marker)
+            if marker is not None and dispatch["status"] == "success"
+            else {"status": "unknown", "playback_state": "unknown", "session_state": "unknown",
+                  "reason": "marker_unavailable_or_key_dispatch_failed", "actual_audible_output": "not_tested"})
         settled_started = self.clock()
         settled_window = self.wait(settled_started, 4)
         settled_screen = self.screenshot(provider, phase, "settled")
@@ -149,6 +157,11 @@ class Comparison:
                          else {"status": "unknown", "reason": "marker_unavailable_or_key_dispatch_failed",
                                "muted": None, "volume": None, "volume_state": "unknown",
                                "paused": None, "autoplay": None, "actual_audible_output": "not_tested"})
+        settled_media_session = (browser_media_session_state(
+            settled_log, provider, reference, capture_status=settled_capture_status, after_epoch=marker)
+            if marker is not None and dispatch["status"] == "success"
+            else {"status": "unknown", "playback_state": "unknown", "session_state": "unknown",
+                  "reason": "marker_unavailable_or_key_dispatch_failed", "actual_audible_output": "not_tested"})
         final_observation = reobserve(settled_log, settled_capture_status,
                                       "yes" if (settled_probe["state"] == "running"
                                                 and settled_probe["diagnostic_status"] == "success"
@@ -162,15 +175,18 @@ class Comparison:
             "passive_screenshot": passive_screen,
             "passive_capture_status": passive_capture_status,
             "passive_accessible_player_state": passive_state,
+            "passive_browser_media_session_state": passive_media_session,
             "wake_input": {"key": "KEYCODE_DPAD_UP", "command_status": dispatch["status"],
                            "input_delivery_time": "unknown", "input_causation": "not_established",
                            "pre_dispatch_marker_status": "captured" if marker is not None else "unavailable",
                            "pre_dispatch_epoch": marker},
             "immediate_after_wake_screenshot": immediate_screen,
             "immediate_after_wake_player_state": immediate_state,
+            "immediate_after_wake_browser_media_session_state": immediate_media_session,
             "settled_after_four_seconds_screenshot": settled_screen,
             "settled_window_status": settled_window,
             "settled_player_state": settled_state,
+            "settled_browser_media_session_state": settled_media_session,
             "post_input_media_time_progression": post_progression,
             "player_repeated_same_route_page_start": final_observation.get("repeated_same_route_page_start", "unknown"),
             "media_session_events_after_marker": media_session_events_after_boundary(
@@ -212,6 +228,9 @@ class Comparison:
             observation_window_status=window, command_status=launch["status"],
             process_continuity="cold_process_launched" if continuous else "unknown",
         )
+        if observation.get("navigation_reference"):
+            observation["browser_media_session_state"] = browser_media_session_state(
+                log, provider, observation["navigation_reference"], entry=mode, capture_status=status)
         observation.update({"cold_baseline": "confirmed_absent", "browser_data": "retained",
                             "command_status": launch["status"], "window_target_seconds": seconds,
                             "process_probe_before_launch": self.process_receipt(absent),
@@ -375,13 +394,18 @@ class Comparison:
         return result
 
 
-def control_qualified(observation):
+def capture_qualified(observation):
     return (observation["navigation_status"] == "completed"
             and observation["measurement_status"] in {
                 "measured", "measured_with_repeated_same_route_page_start"}
             and observation["route_event_association"] == "associated"
-            and observation["process_continuity_status"] in {"yes", "cold_process_launched"}
-            and observation["media_time_progression"] == "observed")
+            and observation["process_continuity_status"] in {"yes", "cold_process_launched"})
+
+
+def control_qualified(observation):
+    """Require attributable ZNS media telemetry, not successful playback."""
+    return (capture_qualified(observation)
+            and observation.get("media_telemetry_presence_status") == "observed")
 
 
 def execute(apk, out, expected_hash, *, factory=Comparison):
@@ -396,7 +420,9 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
         "workflow_run_attempt": os.getenv("GITHUB_RUN_ATTEMPT", "unknown"),
         "diagnostic_cap_seconds": DIAGNOSTIC_SECONDS, "automatic_retries": 0,
         "physical_bravia_acceptance": "not_tested", "picture": "not_tested", "audio": "not_tested",
-        "providers": {provider: {"status": "not_attempted"} for provider in PROVIDERS},
+        "comparison_qualification": "pending",
+        "providers": {provider: {"status": "not_attempted", "qualification_scope": "not_assigned"}
+                      for provider in PROVIDERS},
     }
     path = out / "publisher-entry.json"
     try:
@@ -430,19 +456,41 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
             if comparison.device() != serial:
                 raise Blocked("emulator_identity_changed")
             row = receipt["providers"][provider]
+            row["qualification_scope"] = ("zns_measurement_control" if provider == "zns-tv" else
+                                           "paired_provider_comparison" if receipt.get("zns_control_qualified") is True else
+                                           "independent_observation_only_zns_control_unqualified")
             row["status"] = "started"
             direct = comparison.cold(provider, "direct", PUBLISHERS[provider], DIRECT_SECONDS)
             row["direct"] = direct
+            if provider == "zns-tv" and not capture_qualified(direct):
+                receipt["comparison_qualification"] = "capture_unqualified"
+                receipt["zns_control"] = {
+                    "capture_qualified": False,
+                    "media_telemetry_presence_status": direct.get("media_telemetry_presence_status", "unknown"),
+                    "media_time_progression": direct.get("media_time_progression", "unknown"),
+                }
+                raise Blocked("zns_direct_capture_control_unqualified")
             # Finish the control's catalog/link experiment even if its direct
-            # receipt lacks media, then stop before spending other providers' windows.
+            # player telemetry is absent, then mark later routes independent.
             catalog = comparison.cold(provider, "catalog",
                                       f"https://kulchaflo.com/channels/{provider}/", CATALOG_SECONDS)
             row["catalog"] = catalog
             row["official_link"] = comparison.activate(provider, catalog, row)
             row["status"] = "observed" if row["official_link"]["status"] == "observed" else "partial"
+            row["interpretation"] = "diagnostic_observation_only_no_playback_acceptance"
             sweep.write_json(path, receipt)
-            if provider == "zns-tv" and not control_qualified(direct):
-                raise Blocked("zns_direct_measurement_control_unqualified")
+            if provider == "zns-tv":
+                qualified = control_qualified(direct)
+                receipt["zns_control_qualified"] = qualified
+                receipt["zns_control"] = {
+                    "capture_qualified": True,
+                    "media_telemetry_presence_status": direct.get("media_telemetry_presence_status", "unknown"),
+                    "media_time_progression": direct.get("media_time_progression", "unknown"),
+                    "qualification": "measurement_control_qualified" if qualified else "player_telemetry_unqualified",
+                }
+                receipt["comparison_qualification"] = (
+                    "paired_measurement_qualified" if qualified else "independent_observations_only")
+                sweep.write_json(path, receipt)
         receipt["status"] = ("completed" if all(row["status"] == "observed"
                              for row in receipt["providers"].values()) else "incomplete")
     except Blocked as exc:

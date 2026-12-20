@@ -172,6 +172,81 @@ def media_session_events_after_boundary(text, reference, boundary_epoch, *, capt
     return {"status": "deactivation_then_reactivation" if cycle else "events_observed", "events": events}
 
 
+def browser_media_session_state(text, provider, reference, *, entry="publisher", capture_status="complete",
+                                after_epoch=None):
+    """Read the app's existing play/pause session events for one route and tab.
+
+    This is GeckoView browser-media session state, not proof of a particular
+    embedded player's DOM `paused` property or of picture/audio output.
+    """
+    unknown = {"status": "unknown", "playback_state": "unknown", "session_state": "unknown",
+               "reason": "route_pid_or_tab_reference_unavailable", "actual_audible_output": "not_tested",
+               "player_instance_association": "unknown_no_player_instance_id"}
+    if capture_status != "complete":
+        return {**unknown, "reason": "capture_incomplete"}
+    expected_route = "catalog" if entry == "catalog" else "publisher"
+    if (provider not in PUBLISHERS or entry not in {"catalog", "publisher"}
+            or not isinstance(reference, dict) or not reference.get("pid")
+            or not reference.get("tab") or not isinstance(reference.get("navigation_epoch"), (int, float))):
+        return unknown
+
+    starts = [event for event in _events(text) if event["message"].startswith("page start ")
+              and event["pid"] == reference["pid"] and event["tab"] == reference["tab"]
+              and event["epoch"] is not None and event["epoch"] >= reference["navigation_epoch"]]
+    if not starts or classify_entry(provider, starts[0]["url"]) != expected_route:
+        return {**unknown, "reason": f"{expected_route}_navigation_not_attributed"}
+    if after_epoch is not None and any(event["epoch"] > after_epoch for event in starts):
+        return {**unknown, "reason": "top_level_page_start_after_boundary"}
+    # Keep samples tied to the original navigation reference. Even another
+    # same-route PageStart can indicate a new document whose player instance
+    # cannot be distinguished from this tab-scoped media event.
+    if len(starts) != 1:
+        return {**unknown, "reason": "multiple_top_level_page_starts_same_tab",
+                "top_level_page_start_count": len(starts), "tab_association": "yes",
+                "navigation_reference_preserved": True}
+
+    accepted = []
+    for line in text.splitlines():
+        tag = sweep.TAG.match(line)
+        header = sweep.LOG_HEADER.match(line)
+        if not tag or tag.group(1) != "GvBrowserMedia" or not header:
+            continue
+        epoch, pid = float(header.group(1)), header.group(2)
+        message = tag.group(2)
+        if (pid != reference["pid"] or sweep.valid_tab_id(message) != reference["tab"]
+                or epoch < reference["navigation_epoch"]
+                or (after_epoch is not None and epoch <= after_epoch)):
+            continue
+        event = next((name for name in ("session activated", "session deactivated", "play", "pause", "stop")
+                      if message == f"browser media {name} tabId={reference['tab']}"), None)
+        if event:
+            accepted.append((epoch, event))
+
+    if not accepted:
+        return {**unknown, "reason": "no_post_boundary_session_state" if after_epoch is not None
+                else "no_attributed_session_state", "tab_association": "yes"}
+    session_state = "unknown"
+    playback_state = "unknown"
+    for _epoch, event in accepted:
+        if event == "session activated":
+            session_state = "active"
+        elif event == "session deactivated":
+            session_state = "inactive"
+        elif event == "play":
+            playback_state = "playing"
+        elif event == "pause":
+            playback_state = "paused"
+        elif event == "stop":
+            playback_state = "stopped"
+    latest_epoch, latest_event = accepted[-1]
+    return {"status": "observed", "playback_state": playback_state, "session_state": session_state,
+            "latest_event": latest_event.replace("session ", "session_"), "latest_event_epoch": latest_epoch,
+            "sample_count": len(accepted), "tab_association": "yes",
+            "frame_or_player_state": "unknown_not_a_dom_paused_property",
+            "player_instance_association": "unknown_no_player_instance_id",
+            "actual_audible_output": "not_tested"}
+
+
 def page_identity(raw):
     """Only exact HTTPS page identity; permit the existing attribution query."""
     try:

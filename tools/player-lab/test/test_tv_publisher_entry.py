@@ -217,6 +217,53 @@ class EntryAttributionTests(unittest.TestCase):
         self.assertEqual(entry.scoped_player_state(text, ZNS, reference, after_epoch=1796800002.0)["reason"],
                          "no_state_sample_after_boundary")
 
+    def test_generic_browser_media_state_is_route_bound_and_not_dom_or_audio_proof(self):
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        rows = [navigation(0),
+                line(1, "GvBrowserMedia", "browser media session activated tabId=tab-a"),
+                line(2, "GvBrowserMedia", "browser media play tabId=tab-a"),
+                line(3, "GvBrowserMedia", "browser media pause tabId=tab-a"),
+                line(4, "GvBrowserMedia", "browser media play tabId=other-tab"),
+                line(5, "GvBrowserMedia", "browser media stop tabId=tab-a", pid="999")]
+        state = entry.browser_media_session_state("\n".join(rows), TELE, reference)
+        self.assertEqual((state["status"], state["playback_state"], state["session_state"]),
+                         ("observed", "paused", "active"))
+        self.assertEqual(state["frame_or_player_state"], "unknown_not_a_dom_paused_property")
+        self.assertEqual(state["actual_audible_output"], "not_tested")
+        self.assertEqual(entry.browser_media_session_state("\n".join(rows), TELE, reference,
+                                                            after_epoch=BASE + 2.5)["playback_state"], "paused")
+        self.assertEqual(entry.browser_media_session_state("\n".join(rows), TELE, reference,
+                                                            after_epoch=BASE + 3.5)["reason"],
+                         "no_post_boundary_session_state")
+        self.assertEqual(entry.browser_media_session_state("\n".join(rows), TELE, reference,
+                                                            capture_status="truncated")["reason"],
+                         "capture_incomplete")
+
+    def test_generic_browser_media_state_rejects_changed_navigation_and_supports_catalog_scope(self):
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        logs = [navigation(0, CATALOG),
+                line(1, "GvBrowserMedia", "browser media session activated tabId=tab-a"),
+                line(2, "GvBrowserMedia", "browser media play tabId=tab-a")]
+        catalog_state = entry.browser_media_session_state("\n".join(logs), TELE, reference, entry="catalog")
+        self.assertEqual(catalog_state["playback_state"], "playing")
+        self.assertEqual(entry.browser_media_session_state("\n".join(logs), TELE, reference)["reason"],
+                         "publisher_navigation_not_attributed")
+        logs += [navigation(6, PUBLISHER)]
+        changed = entry.browser_media_session_state("\n".join(logs), TELE, reference,
+                                                    entry="catalog", after_epoch=BASE + 5)
+        self.assertEqual(changed["reason"], "top_level_page_start_after_boundary")
+
+    def test_generic_browser_media_state_never_rebinds_after_same_route_page_start(self):
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        logs = [navigation(0, PUBLISHER), navigation(1, PUBLISHER),
+                line(2, "GvBrowserMedia", "browser media play tabId=tab-a")]
+        state = entry.browser_media_session_state("\n".join(logs), TELE, reference)
+        self.assertEqual(state["reason"], "multiple_top_level_page_starts_same_tab")
+        self.assertTrue(state["navigation_reference_preserved"])
+        post_boundary = entry.browser_media_session_state("\n".join(logs), TELE, reference,
+                                                           after_epoch=BASE + 0.5)
+        self.assertEqual(post_boundary["reason"], "top_level_page_start_after_boundary")
+
     def test_post_input_progression_uses_only_fresh_samples_and_separates_reset(self):
         zns_page = entry.PUBLISHERS[ZNS]
         reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
