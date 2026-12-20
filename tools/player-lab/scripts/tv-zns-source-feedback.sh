@@ -63,7 +63,7 @@ for checkpoint in LAUNCH DPAD BACK FAILURE; do
 done
 export TV_SCREENSHOT_LAUNCH=missing TV_SCREENSHOT_DPAD=missing
 export TV_SCREENSHOT_BACK=missing TV_SCREENSHOT_FAILURE=missing
-export TV_SCREENSHOT_TRANSPORT_BEFORE=missing TV_SCREENSHOT_TRANSPORT_AFTER=missing
+export TV_SCREENSHOT_TRANSPORT_BEFORE=missing TV_SCREENSHOT_TRANSPORT_AFTER=missing TV_SCREENSHOT_TRANSPORT_SETTLED=missing
 export TV_ATTEMPT1_BEFORE_SCREENSHOT=missing TV_ATTEMPT1_AFTER_SCREENSHOT=missing
 export TV_ATTEMPT2_BEFORE_SCREENSHOT=missing TV_ATTEMPT2_AFTER_SCREENSHOT=missing
 export TV_DPAD_DISPATCH=no TV_BACK_DISPATCH=no
@@ -101,6 +101,7 @@ capture_screenshot() {
     failure) remote=/sdcard/kf-zns-after-failure.png; local_path="$REPORT_DIR/zns-after-failure.png" ;;
     transport-before) remote=/sdcard/kf-zns-transport-before-wake.png; local_path="$REPORT_DIR/zns-transport-before-wake.png" ;;
     transport-after) remote=/sdcard/kf-zns-transport-after-wake.png; local_path="$REPORT_DIR/zns-transport-after-wake.png" ;;
+    transport-settled) remote=/sdcard/kf-zns-transport-settled.png; local_path="$REPORT_DIR/zns-transport-settled.png" ;;
     attempt-1-before) remote=/sdcard/kf-zns-attempt-1-before.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-1-before.png"; attempt_status_name=TV_ATTEMPT1_BEFORE_SCREENSHOT ;;
     attempt-1-after) remote=/sdcard/kf-zns-attempt-1-after.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-1-after.png"; attempt_status_name=TV_ATTEMPT1_AFTER_SCREENSHOT ;;
     attempt-2-before) remote=/sdcard/kf-zns-attempt-2-before.png; local_path="$ATTEMPT_SCREENSHOT_DIR/zns-attempt-2-before.png"; attempt_status_name=TV_ATTEMPT2_BEFORE_SCREENSHOT ;;
@@ -408,7 +409,7 @@ finish() {
   TV_SCREENSHOT_METADATA_JSON=$(python3 - "$SCREENSHOT_METADATA_DIR" <<'PY'
 import json,os,sys
 root=sys.argv[1]
-names={"launch":"zns-launch.json","dpad":"zns-dpad.json","back":"zns-back.json","failure":"zns-failure.json","transport_before":"zns-transport-before.json","transport_after":"zns-transport-after.json"}
+names={"launch":"zns-launch.json","dpad":"zns-dpad.json","back":"zns-back.json","failure":"zns-failure.json","transport_before":"zns-transport-before.json","transport_after":"zns-transport-after.json","transport_settled":"zns-transport-settled.json"}
 out={}
 for key,name in names.items():
  try:
@@ -512,7 +513,12 @@ print(f"- Time to first observed media-time progression: `{receipt.get('measurem
 timing=receipt.get("startup_timing_breakdown",{})
 print(f"- ZNS timing stages (ms): browser setup→view `{timing.get('browser_session_configured_to_view_attached_ms','unknown')}`, view→navigation request `{timing.get('browser_view_attached_to_navigation_request_ms','unknown')}`, navigation→page start `{timing.get('navigation_request_to_page_start_ms','unknown')}`, page→outer player `{timing.get('page_start_to_outer_player_ms','unknown')}`, outer→embedded player `{timing.get('outer_player_to_embedded_helper_ms','unknown')}`, embedded→canplay `{timing.get('embedded_helper_to_canplay_ms','unknown')}`, page→first media progression `{timing.get('page_start_to_first_media_time_progression_ms','unknown')}`")
 transport=receipt.get("transport_observation",{})
-print(f"- Passive transport state: paused `{(transport.get('passive_player_state') or {}).get('paused','unknown')}`, muted `{(transport.get('passive_player_state') or {}).get('muted','unknown')}`, reported volume `{(transport.get('passive_player_state') or {}).get('reported_volume','unknown')}`; after wake paused/muted/reported volume `{(transport.get('after_wake_player_state') or {}).get('paused','unknown')}/{(transport.get('after_wake_player_state') or {}).get('muted','unknown')}/{(transport.get('after_wake_player_state') or {}).get('reported_volume','unknown')}`; wake boundary `{transport.get('boundary_status','unknown')}`; audio output `{transport.get('audio_output','not_tested')}")
+passive=transport.get("passive_player_state")
+passive=passive if isinstance(passive,dict) else {}
+after=transport.get("after_wake_player_state")
+after=after if isinstance(after,dict) else {}
+print(f"- Passive transport state: paused `{passive.get('paused','unknown')}`, mute `{passive.get('muted','unknown')}`, volume `{passive.get('reported_volume','unknown')}`, configured audio `{passive.get('audio_configuration','unknown')}`; after wake paused/mute/volume/configured audio `{after.get('paused','unknown')}/{after.get('muted','unknown')}/{after.get('reported_volume','unknown')}/{after.get('audio_configuration','unknown')}`; wake boundary `{transport.get('boundary_status','unknown')}`; audible output `{transport.get('audio_output','not_tested')}`)")
+print(f"- Transport screenshots: passive `{receipt.get('screenshot_metadata',{}).get('transport_before',{}).get('status','missing')}`, immediate wake `{receipt.get('screenshot_metadata',{}).get('transport_after',{}).get('status','missing')}`, settled `{receipt.get('screenshot_metadata',{}).get('transport_settled',{}).get('status','missing')}`; visible control state requires screenshot review.")
 print(f"- Wake command/marker context/write/log capture: `{receipt.get('transport_wake_dispatch_command_status','unknown')}` / `{receipt.get('transport_wake_marker_context_status','unknown')}` / `{receipt.get('transport_wake_marker_write_command_status','unknown')}` / `{receipt.get('transport_wake_marker_log_capture_status','unknown')}")
 print(f"- Marker-bound route reload / media-session reactivation / cycle: `{transport.get('top_level_route_reload_observed_same_tab','unknown')}` / `{transport.get('browser_media_session_reactivation_after_boundary','unknown')}` / `{transport.get('browser_media_session_cycle_after_boundary','unknown')}`; player-state baseline/after status `{transport.get('passive_player_state_status','unknown')}/{transport.get('after_wake_player_state_status','unknown')}")
 print(f"- Navigation limits: `{limits.get('max_navigation_attempts',2)}` attempts, `{limits.get('max_recovery_attempts',1)}` recovery, `{limits.get('max_navigation_window_seconds_per_attempt',45)}s` window per attempt, `{limits.get('max_polls_per_attempt',15)}` polls")
@@ -704,8 +710,8 @@ if [[ -n "$retry_reason" ]]; then
     "$attempt2_before" "$attempt2_after" "$TV_ATTEMPT2_BEFORE_SCREENSHOT" "$TV_ATTEMPT2_AFTER_SCREENSHOT"
 fi
 
-# Preserve a passive player-state baseline before using one directional key to
-# wake the provider's transport. The key does not toggle Play or mute state.
+# Preserve a passive player-state baseline before using one upward directional
+# key to wake the provider's transport, avoiding a horizontal seek or Play/mute key.
 capture_player_observations
 TV_TRANSPORT_BEFORE_SNAPSHOT="$TV_CURRENT_ZNS_SNAPSHOT"
 export TV_TRANSPORT_BEFORE_SNAPSHOT
@@ -746,12 +752,13 @@ PY
 else
     TV_TRANSPORT_MARKER_CONTEXT_REASON=device_identity_unavailable
 fi
-if adb shell input keyevent KEYCODE_DPAD_RIGHT; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
+if adb shell input keyevent KEYCODE_DPAD_UP; then TV_TRANSPORT_WAKE_DISPATCH=yes; else TV_TRANSPORT_WAKE_DISPATCH=no; fi
 export TV_TRANSPORT_WAKE_DISPATCH TV_TRANSPORT_MARKER_CONTEXT_STATUS TV_TRANSPORT_MARKER_CONTEXT_REASON TV_TRANSPORT_MARKER_WRITE_STATUS
 sleep 1
 capture_screenshot transport-after
   sleep 5
   capture_player_observations "$TV_TRANSPORT_BOUNDARY_CONTEXT_FILE"
+capture_screenshot transport-settled
 TV_TRANSPORT_AFTER_SNAPSHOT="$TV_CURRENT_ZNS_SNAPSHOT"
 export TV_TRANSPORT_AFTER_SNAPSHOT
 

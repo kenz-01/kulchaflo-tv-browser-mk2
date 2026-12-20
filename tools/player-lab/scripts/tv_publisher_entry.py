@@ -26,6 +26,150 @@ FRAME_URLS = {
     "telemicro-canal-5": "https://telemicro.com.do/players/5tv/index.php",
     "zns-tv": "https://player.streamcomedia.com/html5/znstv",
 }
+ZNS_PLAYER_STATE = re.compile(
+    r"\bready(?:State)?=([0-4]) paused=(true|false) muted=(true|false) "
+    r"volume=(0(?:\.\d+)?|1(?:\.0+)?)\b.*?"
+    r"\bnetworkState=([0-3]) mediaError=(-1|[0-4]) sourcePresent=(true|false) "
+    r"rendered=(yes|no|unknown) autoplay=(true|false) controls=(true|false)\b"
+)
+
+
+def scoped_player_state(text, provider, reference, *, capture_status="complete", after_epoch=None):
+    """Return only existing exact-route, exact-PID, exact-tab accessible state.
+
+    ZNS currently has source-scoped DOM snapshots. Other providers expose no
+    equivalent paused/mute/volume API through the app log, so their state stays
+    unknown and their screenshots are left for visual review.
+    """
+    unknown = {"status": "unknown", "muted": None, "volume": None, "volume_state": "unknown",
+               "paused": None, "autoplay": None, "controls": None, "rendered": "unknown",
+               "ready_state": None, "media_error": None, "actual_audible_output": "not_tested"}
+    if provider != "zns-tv":
+        return {**unknown, "status": "not_instrumented_for_provider",
+                "source": "no provider-scoped accessible player-state telemetry"}
+    if capture_status != "complete":
+        return {**unknown, "reason": "capture_incomplete"}
+    if (not isinstance(reference, dict) or not reference.get("pid") or not reference.get("tab")
+            or not isinstance(reference.get("navigation_epoch"), (int, float))):
+        return {**unknown, "reason": "route_pid_or_tab_reference_unavailable"}
+
+    starts = [event for event in _events(text) if event["message"].startswith("page start ")
+              and event["pid"] == reference["pid"] and event["tab"] == reference["tab"]
+              and event["epoch"] is not None and event["epoch"] >= reference["navigation_epoch"]]
+    if not starts or classify_entry(provider, starts[0]["url"]) != "publisher":
+        return {**unknown, "reason": "publisher_navigation_not_attributed"}
+    if after_epoch is not None and any(event["epoch"] > after_epoch for event in starts):
+        return {**unknown, "reason": "top_level_page_start_after_boundary",
+                "tab_association": "yes", "player_instance_association": "unknown_no_player_instance_id"}
+    route_end = min((event["epoch"] for event in starts[1:]
+                     if classify_entry(provider, event["url"]) != "publisher"), default=None)
+    eligible = []
+    for index, line in enumerate(text.splitlines()):
+        match = sweep.TAG.match(line)
+        header = sweep.LOG_HEADER.match(line)
+        if not match or match.group(1) != "GvMedia" or not header:
+            continue
+        epoch, pid = float(header.group(1)), header.group(2)
+        message = match.group(2)
+        tab = sweep.valid_tab_id(message)
+        if (pid != reference["pid"] or tab != reference["tab"]
+                or epoch < reference["navigation_epoch"]
+                or (route_end is not None and epoch >= route_end)
+                or (after_epoch is not None and epoch <= after_epoch)):
+            continue
+        if not (message.startswith("zns helper phase=zns-embedded-observed mode=browser-first")
+                or message.startswith("zns helper phase=zns-embedded-playing mode=browser-first")
+                or message.startswith("zns media event=")):
+            continue
+        state = ZNS_PLAYER_STATE.search(message)
+        if state:
+            ready, paused, muted, volume, _network, error, _source, rendered, autoplay, controls = state.groups()
+            value = float(volume)
+            eligible.append((epoch, {"ready_state": int(ready), "paused": paused == "true",
+                                     "muted": muted == "true", "volume": value,
+                                     "volume_state": "zero_volume" if value == 0 else "nonzero_volume",
+                                     "autoplay": autoplay == "true", "controls": controls == "true",
+                                     "rendered": rendered,
+                                     "media_error": int(error) if int(error) in (1, 2, 3, 4) else None,
+                                     "actual_audible_output": "not_tested"}))
+    if not eligible:
+        return {**unknown, "reason": "no_state_sample_after_boundary" if after_epoch is not None
+                else "no_attributed_state_sample", "tab_association": "yes"}
+    epoch, state = eligible[-1]
+    return {"status": "observed", **state, "tab_association": "yes",
+            "player_instance_association": "unknown_no_player_instance_id",
+            "state_sample_epoch": epoch}
+
+
+def media_progression_after_boundary(text, provider, reference, boundary_epoch, *, capture_status="complete"):
+    """Find fresh same-tab media-time movement after a pre-input timestamp only."""
+    result = {"status": "unknown", "reason": "boundary_or_route_reference_unavailable",
+              "sample_count": 0, "counter_reset": "unknown", "top_level_page_start_after_boundary": "unknown",
+              "actual_picture": "not_tested"}
+    if capture_status != "complete":
+        return {**result, "reason": "capture_incomplete"}
+    if (not isinstance(reference, dict) or not reference.get("pid") or not reference.get("tab")
+            or not isinstance(reference.get("navigation_epoch"), (int, float))
+            or not isinstance(boundary_epoch, (int, float)) or not math.isfinite(boundary_epoch)):
+        return result
+    positions = []
+    for line in text.splitlines():
+        match = sweep.TAG.match(line)
+        header = sweep.LOG_HEADER.match(line)
+        if not match or match.group(1) != "GvBrowserMedia" or not header:
+            continue
+        epoch, pid = float(header.group(1)), header.group(2)
+        message = match.group(2)
+        position = sweep.POSITION.search(message)
+        if (position and pid == reference["pid"] and sweep.valid_tab_id(message) == reference["tab"]
+                and epoch > boundary_epoch):
+            positions.append((epoch, float(position.group(1))))
+    starts = [event for event in _events(text) if event["message"].startswith("page start ")
+              and event["pid"] == reference["pid"] and event["tab"] == reference["tab"]
+              and event["epoch"] is not None and event["epoch"] > boundary_epoch]
+    route_start = "observed_same_route" if any(classify_entry(provider, event["url"]) == "publisher"
+                                                for event in starts) else "observed_other_route" if starts else "not_observed"
+    if starts:
+        return {"status": "unknown", "reason": "top_level_page_start_after_boundary",
+                "sample_count": len(positions), "counter_reset": "unknown",
+                "top_level_page_start_after_boundary": route_start, "actual_picture": "not_tested"}
+    if len(positions) < 2:
+        return {**result, "reason": "insufficient_post_boundary_samples", "sample_count": len(positions),
+                "top_level_page_start_after_boundary": "not_observed"}
+    reset = any(right[1] + 0.25 < left[1] for left, right in zip(positions, positions[1:]))
+    advanced = any(right[1] > left[1] + 0.25 for left, right in zip(positions, positions[1:]))
+    if reset:
+        return {"status": "unknown", "reason": "post_boundary_counter_reset_observed",
+                "sample_count": len(positions), "counter_reset": "observed",
+                "top_level_page_start_after_boundary": "not_observed", "actual_picture": "not_tested"}
+    return {"status": "observed" if advanced else "not_observed_in_short_sample",
+            "reason": "post_boundary_positions_advanced" if advanced else "no_increase_in_short_sample",
+            "sample_count": len(positions), "counter_reset": "not_observed",
+            "top_level_page_start_after_boundary": "not_observed", "actual_picture": "not_tested"}
+
+
+def media_session_events_after_boundary(text, reference, boundary_epoch, *, capture_status="complete"):
+    if capture_status != "complete" or not isinstance(reference, dict) or boundary_epoch is None:
+        return {"status": "unknown", "events": []}
+    events = []
+    for line in text.splitlines():
+        match = sweep.TAG.match(line)
+        header = sweep.LOG_HEADER.match(line)
+        if not match or match.group(1) != "GvBrowserMedia" or not header:
+            continue
+        epoch, pid = float(header.group(1)), header.group(2)
+        message = match.group(2)
+        if (pid == reference.get("pid") and sweep.valid_tab_id(message) == reference.get("tab")
+                and epoch > boundary_epoch):
+            if message.startswith("browser media session activated"):
+                events.append("activated")
+            elif message.startswith("browser media session deactivated"):
+                events.append("deactivated")
+    if not events:
+        return {"status": "not_observed", "events": []}
+    cycle = any(left == "deactivated" and right == "activated"
+                for left, right in zip(events, events[1:]))
+    return {"status": "deactivation_then_reactivation" if cycle else "events_observed", "events": events}
 
 
 def page_identity(raw):
@@ -194,11 +338,11 @@ def observe_entry(text, provider, entry, *, expected_pid, process_continuity,
     reference = ({"pid": first_start["pid"], "tab": first_start["tab"],
                   "navigation_epoch": first_start["epoch"]}
                  if first_start and result["route_event_association"] == "associated" else None)
-    # The legacy reducer's label denotes repeated same-route PageStart events.
-    # That alone cannot prove a document/player reload.
-    result["repeated_same_route_page_start"] = result.pop("same_tab_route_reload_observed")
-    if result["route_transition_status"] == "same_tab_reload":
-        result["route_transition_status"] = "repeated_same_route_page_start"
+    # PageStart repetition is reportable; it is not proof of document/player reload.
+    result.pop("same_tab_route_reload_observed", None)
+    result["repeated_same_route_page_start"] = (
+        "yes" if result["route_transition_status"] == "repeated_same_route_page_start"
+        else "unknown" if result["route_transition_status"] == "unknown" else "no")
     result.update({"provider": provider, "entry": entry, "route_scope": target,
                    "navigation_reference": reference,
                    "catalog_reference": {"tab": catalog_tab, "navigation_epoch": catalog_navigation_epoch}

@@ -1,0 +1,62 @@
+{
+  "evidence_kind": "sanitized_workflow_receipt",
+  "workflow_run_id": 48446181555,
+  "workflow_run_attempt": 1,
+  "workflow_job_id": 148810303308,
+  "source_commit": "f6002051c07ea650b254bfb03ae1ee1535673f40",
+  "universal_apk_sha256": "27450814a310eb86f3a39eeabe5b7e5835b83766b19408942a3cab351a265e7a",
+  "infrastructure": {
+    "android_tv_api": "36",
+    "abi": "x86_64",
+    "leanback_feature": "yes",
+    "runtime_image_identity": "yes",
+    "launcher_qualification": "INCOMPLETE",
+    "apk_build_match": "yes",
+    "apk_install": "success"
+  },
+  "application_process_diagnostic": {
+    "pidof_result_in_job_log": "unavailable",
+    "process_absence_confirmed": false,
+    "process_continuity": "not_recorded_in_receipt"
+  },
+  "zns": {
+    "direct": {
+      "command_status": "success",
+      "capture": "complete",
+      "target_window_seconds": 60,
+      "elapsed_through_capture_seconds": 60.69,
+      "page_start_event_count": 2,
+      "route_event_status": "repeated_same_route_page_start",
+      "route_event_association": "unknown",
+      "process_continuity_status": "not_recorded_in_receipt",
+      "media_telemetry": "unknown_not_attributed",
+      "media_time_progression": "unknown",
+      "player_instance_reload": "unknown"
+    },
+    "catalog": {
+      "command_status": "success",
+      "capture": "complete",
+      "target_window_seconds": 15,
+      "elapsed_through_capture_seconds": 15.173,
+      "page_start_event_count": 2,
+      "route_event_status": "repeated_same_route_page_start",
+      "route_event_association": "unknown",
+      "process_continuity_status": "not_recorded_in_receipt",
+      "media_telemetry": "unknown_not_attributed",
+      "media_time_progression": "unknown",
+      "official_link": "catalog_navigation_unverified",
+      "center_key_dispatched": "no"
+    }
+  },
+  "remaining_providers": {
+    "telemicro_5": "not_attempted",
+    "rht": "not_attempted",
+    "bizz": "not_attempted"
+  },
+  "workflow_blocker": "zns_direct_measurement_control_unqualified",
+  "interpretation_limits": [
+    "The summary receipt did not preserve raw event timestamps or process-continuity result.",
+    "A repeated page-start callback does not by itself prove document, iframe, or player reload.",
+    "No provider playback failure was established."
+  ]
+}

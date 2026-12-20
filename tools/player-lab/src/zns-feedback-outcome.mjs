@@ -119,12 +119,16 @@ function safeScreenshots(screenshots = {}) {
       file: 'zns-transport-after-wake.png',
       status: status(screenshots.transport_after),
     },
+    transport_settled: {
+      file: 'zns-transport-settled.png',
+      status: status(screenshots.transport_settled),
+    },
   };
 }
 
 function safeScreenshotMetadata(value = {}) {
   const statuses = new Set(['captured', 'missing', 'oversize', 'invalid', 'not_requested']);
-  return Object.fromEntries(['launch', 'dpad', 'back', 'failure', 'transport_before', 'transport_after'].flatMap((key) => {
+  return Object.fromEntries(['launch', 'dpad', 'back', 'failure', 'transport_before', 'transport_after', 'transport_settled'].flatMap((key) => {
     const item = value?.[key];
     if (!item || typeof item !== 'object') return [];
     const number = (input) => Number.isInteger(input) && input >= 0 && input <= 100_000_000 ? input : null;
@@ -145,7 +149,9 @@ function safeScreenshotMetadata(value = {}) {
 function safeTransportState(value) {
   const state = safePlayerState(value);
   if (!state) return null;
-  return {ready: state.ready, paused: state.paused, muted: state.muted, reported_volume: state.volume};
+  const audioConfiguration = state.muted ? 'muted' : state.volume === 0 ? 'zero_volume' : 'unmuted_nonzero_volume';
+  return {ready: state.ready, paused: state.paused, muted: state.muted,
+    reported_volume: state.volume, audio_configuration: audioConfiguration};
 }
 
 function safeTransportObservation(value = {}, wakeDispatch = 'unknown') {
@@ -616,6 +622,7 @@ function evidenceFromEnvironment(env) {
       after_failure: env.TV_SCREENSHOT_FAILURE,
       transport_before: env.TV_SCREENSHOT_TRANSPORT_BEFORE,
       transport_after: env.TV_SCREENSHOT_TRANSPORT_AFTER,
+      transport_settled: env.TV_SCREENSHOT_TRANSPORT_SETTLED,
     },
     screenshot_metadata: readJson('TV_SCREENSHOT_METADATA_JSON'),
     actions: {

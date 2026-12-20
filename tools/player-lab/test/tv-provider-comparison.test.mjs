@@ -455,6 +455,7 @@ test('pidof distinguishes explicit no-match from failed or malformed diagnostics
   };
   assert.deepEqual(parse({returncode: 0, stdout: '__KF_PIDOF_STATUS=1\n'}), {
     state: 'absent', diagnostic_status: 'success', process_id: null,
+    probe_method: 'pidof', pidof_diagnostic_status: 'success',
   });
   const absentTsv = spawnSync('python3', [processParser, 'parse-pidof', '--tsv'], {
     input: JSON.stringify({returncode: 0, stdout: '__KF_PIDOF_STATUS=1\n'}), encoding: 'utf8',
@@ -465,10 +466,14 @@ test('pidof distinguishes explicit no-match from failed or malformed diagnostics
   assert.equal(shellRead.stdout, 'absent|-|success');
   assert.deepEqual(parse({returncode: 0, stdout: '4721\n__KF_PIDOF_STATUS=0\n'}), {
     state: 'running', diagnostic_status: 'success', process_id: '4721',
+    probe_method: 'pidof', pidof_diagnostic_status: 'success',
   });
   assert.equal(parse({returncode: 1, stdout: ''}).state, 'unknown');
   assert.equal(parse({returncode: 0, stdout: 'error: device offline\n'}).state, 'unknown');
-  assert.equal(parse({returncode: 0, stdout: '__KF_PIDOF_STATUS=127\n'}).state, 'unknown');
+  const unavailable = parse({returncode: 0, stdout: 'pidof missing\n__KF_PIDOF_STATUS=127\n'});
+  assert.equal(unavailable.state, 'unknown');
+  assert.equal(unavailable.diagnostic_status, 'command_unavailable');
+  assert.equal(unavailable.fallback_required, true);
   assert.equal(parse({returncode: 0, stdout: 'not-a-pid\n__KF_PIDOF_STATUS=0\n'}).diagnostic_status, 'malformed_output');
 });
 
@@ -586,6 +591,13 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.doesNotMatch(znsScript, /log -t KfTvTestInput[^\n]*; input keyevent/);
   assert.match(znsScript, /zns-transport-before-wake/);
   assert.match(znsScript, /zns-transport-after-wake/);
+  assert.match(znsScript, /zns-transport-settled/);
+  const znsTransportWake = znsScript.indexOf('input keyevent KEYCODE_DPAD_UP');
+  assert.ok(znsScript.indexOf('capture_screenshot transport-before') < znsTransportWake);
+  assert.ok(znsTransportWake < znsScript.indexOf('capture_screenshot transport-after'));
+  assert.doesNotMatch(znsScript.slice(znsTransportWake, znsScript.indexOf('capture_screenshot transport-after')), /KEYCODE_DPAD_RIGHT|KEYCODE_DPAD_CENTER|KEYCODE_MEDIA_PLAY/);
+  assert.ok(znsScript.indexOf('capture_screenshot transport-after') < znsScript.indexOf('capture_screenshot transport-settled'));
+  assert.match(znsScript, /transport_settled/);
   assert.match(znsScript, /browser_session_configured_to_view_attached_ms/);
   assert.match(znsScript, /browser_view_attached_to_navigation_request_ms/);
   assert.doesNotMatch(telesistemaScript, /position_bucket_advanced_since_passive_snapshot|session_deactivation_delta/);

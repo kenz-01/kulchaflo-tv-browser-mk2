@@ -3,6 +3,8 @@
 Source audit: `kulchaflo_helper_audit.zip` uploaded 2026-06-20.  
 Main files inspected: `GeckoBrowserActivity.kt`, `content.js`, `GvBrowserMediaController.kt`, `helper_grep_index.txt`, `git_log_oneline_60.txt`.
 
+Before adapting any pattern below, cross-check the evidence tier and provider boundary in the maintained [Live TV helper knowledge base](LIVE_TV_HELPER_KNOWLEDGE_BASE.md). Historical implementation notes are not current playback acceptance.
+
 ## 1. Core principle
 
 Every helper starts with a route decision:

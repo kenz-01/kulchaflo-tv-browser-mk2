@@ -3,6 +3,8 @@
 Source audit: `kulchaflo_helper_audit.zip` uploaded 2026-06-20.  
 This is a provider-by-provider bank of accepted or existing helper patterns found in the current app files and recent commit history.
 
+For evidence-qualified cross-provider learning by player technology, Bravia receipts, emulator findings, fixture results and failed techniques, see the maintained [Live TV helper knowledge base](LIVE_TV_HELPER_KNOWLEDGE_BASE.md). This source bank remains a code-pattern reference; “found in source” does not mean playback passed.
+
 ## Commit context
 
 Recent accepted helper history from `git_log_oneline_60.txt`:

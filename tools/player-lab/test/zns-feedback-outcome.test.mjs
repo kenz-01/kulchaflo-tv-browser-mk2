@@ -247,6 +247,10 @@ test('transport receipt separates mute and configured volume from audible output
   const receipt = classifyZnsFeedback(completeEvidence({
     observation_phases: ['zns-embedded-observed'],
     player_state: {ready: '4', paused: 'false', muted: 'true', volume: '1'},
+    screenshots: {transport_before: 'captured', transport_after: 'captured', transport_settled: 'captured'},
+    screenshot_metadata: {transport_settled: {status: 'captured', format: 'PNG', input_bytes: 900000,
+      stored_bytes: 250000, original_width: 1920, original_height: 1080, stored_width: 1280,
+      stored_height: 720, downscaled: true}},
     transport_observation: {
       wake_dpad_dispatched: 'yes',
       boundary_kind: 'pre_dispatch_timestamp_boundary',
@@ -280,8 +284,12 @@ test('transport receipt separates mute and configured volume from audible output
 
   assert.equal(receipt.transport_observation.passive_player_state.muted, true);
   assert.equal(receipt.transport_observation.passive_player_state.reported_volume, 1);
+  assert.equal(receipt.transport_observation.passive_player_state.audio_configuration, 'muted');
   assert.equal(receipt.transport_observation.after_wake_player_state.muted, false);
   assert.equal(receipt.transport_observation.after_wake_player_state.reported_volume, 0.75);
+  assert.equal(receipt.transport_observation.after_wake_player_state.audio_configuration, 'unmuted_nonzero_volume');
+  assert.equal(receipt.screenshots.transport_settled.status, 'captured');
+  assert.equal(receipt.screenshot_metadata.transport_settled.downscaled, true);
   assert.equal(receipt.transport_observation.after_wake_player_state_tab_association, 'yes');
   assert.equal(receipt.transport_observation.marker_log_capture_status, 'command_succeeded');
   assert.deepEqual(receipt.transport_observation.browser_media_session_events_after_boundary,
@@ -293,6 +301,23 @@ test('transport receipt separates mute and configured volume from audible output
   assert.equal(receipt.transport_observation.audio_output, 'not_tested');
   assert.equal(receipt.audio_output_verified, false);
   assert.doesNotMatch(JSON.stringify(receipt), /"audio_output_verified":true|"moving_picture_verified":true/);
+});
+
+test('audio configuration distinguishes mute, zero volume, and unknown without claiming audibility', () => {
+  const zeroVolume = classifyZnsFeedback(completeEvidence({
+    observation_phases: ['zns-embedded-observed'],
+    player_state: {ready: '4', paused: 'false', muted: 'false', volume: '0'},
+    transport_observation: {passive_player_state: {ready: 4, paused: false, muted: false, volume: 0}},
+  }));
+  assert.equal(zeroVolume.transport_observation.passive_player_state.audio_configuration, 'zero_volume');
+  assert.equal(zeroVolume.transport_observation.audio_output, 'not_tested');
+  assert.equal(zeroVolume.audio_output_verified, false);
+
+  const unknown = classifyZnsFeedback(completeEvidence({
+    transport_observation: {passive_player_state: {ready: 4, paused: false, muted: 'unknown', volume: 1}},
+  }));
+  assert.equal(unknown.transport_observation.passive_player_state, null);
+  assert.equal(unknown.transport_observation.audio_output, 'not_tested');
 });
 
 test('preserved API 36 receipts retain time progression but do not claim picture or sound', () => {

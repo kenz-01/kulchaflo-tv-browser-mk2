@@ -152,16 +152,30 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     if (capture_status != "complete" or observation_window_status == "not_started"
             or route_command_status != "success"):
         route_association = "unknown"
+        route_association_reason = ("capture_incomplete" if capture_status != "complete" else
+                                    "observation_not_started" if observation_window_status == "not_started" else
+                                    "navigation_command_not_successful")
     elif selected_start is None:
         route_association = "not_observed" if observation_window_status == "complete" else "unknown"
+        route_association_reason = "route_start_not_observed" if observation_window_status == "complete" else "route_start_unknown_in_short_window"
     elif selected_start["route_id"] is None or selected_start["timestamp"] is None or tab_id is None or selected_start["pid"] is None:
         route_association = "unknown"
-    elif not process_valid or selected_start["pid"] != expected_pid:
-        route_association = "unknown"
+        route_association_reason = "route_start_timestamp_tab_or_process_missing"
     elif selected_start["route_id"] != channel["id"]:
         route_association = "requested_route_mismatch"
+        route_association_reason = "requested_route_mismatch"
+    elif expected_pid is None:
+        route_association = "unknown"
+        route_association_reason = "expected_process_identity_unavailable"
+    elif selected_start["pid"] != expected_pid:
+        route_association = "unknown"
+        route_association_reason = "route_start_process_identity_mismatch"
+    elif not process_valid:
+        route_association = "unknown"
+        route_association_reason = "process_continuity_unverified"
     else:
         route_association = "associated"
+        route_association_reason = "requested_route_process_and_tab_associated"
 
     route_transitions = []
     invalid_route_event_boundary = False
@@ -170,8 +184,10 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
                 or selected_start["timestamp"] is None or event["timestamp"] <= selected_start["timestamp"]):
             invalid_route_event_boundary = True
             continue
-        if event["tab_id"] == tab_id:
-            route_transitions.append("same_tab_reload" if event["route_id"] == channel["id"] else "same_tab_route_change")
+        if event["pid"] != selected_start["pid"]:
+            route_transitions.append("different_process_route_start")
+        elif event["tab_id"] == tab_id:
+            route_transitions.append("repeated_same_route_page_start" if event["route_id"] == channel["id"] else "same_tab_route_change")
         else:
             route_transitions.append("other_tab_route_start")
     if (invalid_route_event_boundary or capture_status != "complete" or not selected_start
@@ -222,7 +238,7 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         invalid_attribution = True
     if any(event["pid"] != expected_pid for event in post_route):
         invalid_attribution = True
-    if any(transition in {"same_tab_reload", "same_tab_route_change"} for transition in route_transitions):
+    if any(transition in {"same_tab_route_change", "different_process_route_start"} for transition in route_transitions):
         invalid_attribution = True
 
     attributable = capture_status == "complete" and not invalid_attribution
@@ -230,10 +246,9 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     media_events = [event for event in relevant_tab_items if event["kind"] in MEDIA_EVENTS]
     position_samples = [event for event in relevant_tab_items if event["kind"] == "position"]
 
-    # Split samples at session boundaries and counter resets. Only adjacent
-    # samples inside one post-navigation, activated session segment can
-    # establish fresh media-time progression. This prevents a retained warm
-    # session's position updates being attributed to a new route.
+    # Split samples at session boundaries, counter resets, and every repeated
+    # top-level page-start in the same route/tab/process. A repeated callback
+    # is not proof of a player reload, but samples cannot be paired across it.
     session_segments = []
     segment_positions = []
     previous_position = None
@@ -243,7 +258,21 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     session_activation_after_route = False
     unanchored_position_samples = 0
     reset_observed = False
-    for event in sorted(relevant_tab_items, key=lambda item: item["order"]):
+    progression_pair = None
+    route_start_events = [event for event in starts[1:] if selected_start
+                          and event["pid"] == selected_start["pid"]
+                          and event["tab_id"] == tab_id
+                          and event["route_id"] == channel["id"]]
+    timeline = [(event["order"], "route_start", event) for event in route_start_events]
+    timeline.extend((event["order"], "telemetry", event) for event in relevant_tab_items)
+    for _, item_kind, event in sorted(timeline, key=lambda item: item[0]):
+        if item_kind == "route_start":
+            if segment_positions:
+                session_segments.append(segment_positions)
+            segment_positions = []
+            previous_position = None
+            session_active = False
+            continue
         kind = event["kind"]
         if kind == "browser media session deactivated":
             if segment_positions:
@@ -276,13 +305,18 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     if segment_positions:
         session_segments.append(segment_positions)
 
-    progression_pair = None
     for segment in session_segments:
         for before, after in zip(segment, segment[1:]):
             if (before["timestamp"] is not None and after["timestamp"] is not None
                     and after["timestamp"] > before["timestamp"]
                     and after["position"] > before["position"] + 0.25):
-                progression_pair = (before, after)
+                # Use the page-start that owns this sample segment. The public
+                # navigation reference below remains fixed to the first start.
+                pair_start = selected_start
+                for boundary in route_start_events:
+                    if boundary["order"] <= before["order"]:
+                        pair_start = boundary
+                progression_pair = (before, after, pair_start)
                 break
         if progression_pair:
             break
@@ -293,6 +327,8 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         progression = "observed"
     elif not attributable:
         progression = "unknown"
+    elif route_transition_status == "repeated_same_route_page_start" and position_samples:
+        progression = "unknown_after_observation_boundary"
     elif not position_samples:
         progression = "unknown_missing_or_insufficient_position_telemetry"
     elif not session_activation_after_route:
@@ -315,7 +351,9 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     else:
         candidate_status = "not_observed_within_window"
 
-    measurement_status = ("measured" if attributable and full_window and route_transition_status == "none_observed"
+    measurement_status = ("measured_with_repeated_same_route_page_start"
+                          if attributable and full_window and route_transition_status == "repeated_same_route_page_start"
+                          else "measured" if attributable and full_window and route_transition_status == "none_observed"
                           else "short_window" if capture_status == "complete" and not full_window else "incomplete")
     if not attributable:
         interpretation = "unknown_route_tab_or_process_attribution"
@@ -335,10 +373,13 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     return {
         "navigation_status": navigation,
         "route_event_association": route_association,
+        "route_event_association_reason": route_association_reason,
+        "process_continuity_status": process_continuity if process_continuity in {"yes", "cold_process_launched"} else "unknown",
         "process_local_tab_associated": "yes" if attributable and tab_id else "unknown",
         "route_start_events_observed": len(starts),
         "route_transition_status": route_transition_status,
-        "same_tab_route_reload_observed": "yes" if "same_tab_reload" in route_transitions else "unknown" if route_transition_status == "unknown" else "no",
+        "same_tab_route_reload_observed": "unknown" if any(item in route_transitions for item in {
+            "repeated_same_route_page_start", "different_process_route_start"}) or route_transition_status == "unknown" else "no",
         "same_tab_route_change_observed": "yes" if "same_tab_route_change" in route_transitions else "unknown" if route_transition_status == "unknown" else "no",
         "other_tab_route_start_observed": "yes" if "other_tab_route_start" in route_transitions else "unknown" if route_transition_status == "unknown" else "no",
         "telemetry_attribution_status": "associated" if attributable else "unknown",
@@ -360,7 +401,8 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         "media_time_progression": progression,
         "media_time_counter_reset": "observed" if attributable and reset_observed else "unknown" if not attributable or not full_window else "not_observed",
         "media_session_cycle": "observed" if attributable and session_cycle else "unknown" if not attributable or not full_window else "not_observed",
-        "page_start_to_confirmed_progression_ms": round((progression_pair[1]["timestamp"] - selected_start["timestamp"]) * 1000, 1) if attributable and progression_pair and selected_start else None,
+        "media_progression_page_start_epoch": progression_pair[2]["timestamp"] if attributable and progression_pair else None,
+        "page_start_to_confirmed_progression_ms": round((progression_pair[1]["timestamp"] - progression_pair[2]["timestamp"]) * 1000, 1) if attributable and progression_pair and progression_pair[2] and progression_pair[2]["timestamp"] is not None else None,
         "fullscreen": "not_tested",
         "transport_controls": "not_tested",
         "remote_navigation": "not_tested",
@@ -417,7 +459,11 @@ def app_pid(timeout=5, runner=command):
         item = json.loads(result["stdout"])
     except ValueError:
         return {"state": "unknown", "pid": None, "diagnostic_status": "malformed_output"}
-    return {"state": item.get("state", "unknown"), "pid": item.get("process_id"), "diagnostic_status": item.get("diagnostic_status", "unknown")}
+    return {"state": item.get("state", "unknown"), "pid": item.get("process_id"),
+            "diagnostic_status": item.get("diagnostic_status", "unknown"),
+            "probe_method": item.get("probe_method", "unknown"),
+            "pidof_diagnostic_status": item.get("pidof_diagnostic_status", "unknown"),
+            "fallback_status": item.get("fallback_status", "not_used")}
 
 
 def devices_ready(timeout=5, runner=command):
@@ -432,26 +478,33 @@ def devices_ready(timeout=5, runner=command):
     return {"status": "success" if len(devices) == 1 else "ambiguous" if len(devices) > 1 else "unavailable", "device_count": len(devices)}
 
 
-def bounded_screenshot(channel_id, report_dir):
+def bounded_screenshot(channel_id, report_dir, *, runner=command, fast=False):
     screenshots = report_dir / "screenshots"
     screenshots.mkdir(parents=True, exist_ok=True)
     remote = f"/sdcard/kf-live-directory-{channel_id}.png"
     raw = screenshots / f".{channel_id}-raw.png"
     output = screenshots / f"{channel_id}.png"
     metadata_path = screenshots / f"{channel_id}.json"
-    capture = command(["adb", "shell", "screencap", "-p", remote], timeout=8, max_bytes=4096)
-    pull = command(["adb", "pull", remote, str(raw)], timeout=8, max_bytes=4096) if capture["status"] == "success" else {"status": capture["status"]}
-    command(["adb", "shell", "rm", "-f", remote], timeout=3, max_bytes=4096)
+    capture_timeout, convert_timeout, cleanup_timeout = (4, 6, 2) if fast else (8, 12, 3)
+    capture = runner(["adb", "shell", "screencap", "-p", remote], timeout=capture_timeout, max_bytes=4096)
+    pull = runner(["adb", "pull", remote, str(raw)], timeout=capture_timeout, max_bytes=4096) if capture["status"] == "success" else {"status": capture["status"]}
+    try:
+        runner(["adb", "shell", "rm", "-f", remote], timeout=cleanup_timeout, max_bytes=4096)
+    except Exception:
+        pass
     if pull.get("status") != "success" or not raw.is_file() or raw.stat().st_size == 0:
         raw.unlink(missing_ok=True)
         metadata = {"status": "missing"}
     else:
-        bound = command(["java", str(ROOT / "tools/player-lab/scripts/tv-screenshot-bound.java"), str(raw), str(output), str(MAX_SCREENSHOT_BYTES), str(metadata_path)], timeout=12, max_bytes=4096)
+        try:
+            bound = runner(["java", str(ROOT / "tools/player-lab/scripts/tv-screenshot-bound.java"), str(raw), str(output), str(MAX_SCREENSHOT_BYTES), str(metadata_path)], timeout=convert_timeout, max_bytes=4096)
+        except Exception:
+            bound = {"status": "budget_exhausted"}
         raw.unlink(missing_ok=True)
         try:
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            metadata = {"status": "missing" if bound["status"] == "success" else "oversize"}
+            metadata = {"status": "missing" if bound["status"] == "success" else bound["status"]}
     return {"status": metadata.get("status", "unknown"), "file": str(output.relative_to(report_dir)) if metadata.get("status") == "captured" else None}
 
 

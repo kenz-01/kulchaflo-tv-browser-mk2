@@ -12,6 +12,7 @@ TELE = "telemicro-canal-5"
 RHT = "rht-radio-haute-tension-tv"
 BIZZ = "bizz-tv"
 ZNS = "zns-tv"
+BASE = 1796800000
 CATALOG = f"https://kulchaflo.com/channels/{TELE}/"
 PUBLISHER = entry.PUBLISHERS[TELE]
 
@@ -165,11 +166,13 @@ class EntryAttributionTests(unittest.TestCase):
                                ([navigation(0), *media(1)], {"capture_status": "truncated"})):
             self.assertNotEqual(self.parse(lines, **changes)["media_time_progression"], "observed")
 
-    def test_later_publisher_navigation_never_rebinds_original_start(self):
+    def test_later_same_route_start_does_not_replace_original_navigation_reference(self):
         result = self.parse([navigation(0), navigation(10), *media(11)])
         self.assertEqual(result["repeated_same_route_page_start"], "yes")
         self.assertEqual(result["route_transition_status"], "repeated_same_route_page_start")
-        self.assertEqual(result["media_time_progression"], "unknown")
+        self.assertEqual(result["navigation_reference"]["navigation_epoch"], 1796800000.0)
+        self.assertEqual(result["media_time_progression"], "observed")
+        self.assertEqual(result["media_progression_page_start_epoch"], 1796800010.0)
         self.assertEqual(result["player_instance_reload"], "unknown_no_player_instance_identity")
 
     def test_session_cycle_and_media_reset_are_separate_from_navigation(self):
@@ -197,6 +200,55 @@ class EntryAttributionTests(unittest.TestCase):
         result = self.parse([navigation(0), *media(1)])
         self.assertNotIn("https://", json.dumps(result))
         self.assertEqual(result["physical_bravia_acceptance"], "not_tested")
+
+    def test_player_state_is_provider_pid_tab_and_marker_scoped(self):
+        zns_page = entry.PUBLISHERS[ZNS]
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        state = line(1, "GvMedia", "zns helper phase=zns-embedded-observed mode=browser-first tabId=tab-a ready=4 paused=false muted=true volume=0.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true")
+        text = "\n".join([navigation(0, zns_page), state])
+        baseline = entry.scoped_player_state(text, ZNS, reference)
+        self.assertEqual((baseline["status"], baseline["paused"], baseline["muted"], baseline["volume_state"]),
+                         ("observed", False, True, "zero_volume"))
+        self.assertEqual(baseline["actual_audible_output"], "not_tested")
+        self.assertEqual(entry.scoped_player_state(text, TELE, reference)["status"],
+                         "not_instrumented_for_provider")
+        self.assertEqual(entry.scoped_player_state(text, ZNS, {**reference, "tab": "wrong"})["status"], "unknown")
+        self.assertEqual(entry.scoped_player_state(text, ZNS, reference, capture_status="truncated")["status"], "unknown")
+        self.assertEqual(entry.scoped_player_state(text, ZNS, reference, after_epoch=1796800002.0)["reason"],
+                         "no_state_sample_after_boundary")
+
+    def test_post_input_progression_uses_only_fresh_samples_and_separates_reset(self):
+        zns_page = entry.PUBLISHERS[ZNS]
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        rows = [navigation(0, zns_page),
+                line(1, "GvBrowserMedia", "browser media session activated tabId=tab-a"),
+                line(2, "GvBrowserMedia", "browser media position tabId=tab-a position=100 duration=500 rate=1"),
+                line(10, "GvBrowserMedia", "browser media position tabId=tab-a position=10 duration=500 rate=1"),
+                line(12, "GvBrowserMedia", "browser media position tabId=tab-a position=12 duration=500 rate=1")]
+        result = entry.media_progression_after_boundary("\n".join(rows), ZNS, reference, BASE + 5)
+        self.assertEqual(result["status"], "observed")
+        self.assertEqual(result["sample_count"], 2)
+        self.assertEqual(result["counter_reset"], "not_observed")
+        reset = entry.media_progression_after_boundary("\n".join(rows), ZNS, reference, BASE + 1)
+        self.assertEqual(reset["reason"], "post_boundary_counter_reset_observed")
+        self.assertEqual(reset["counter_reset"], "observed")
+
+    def test_post_input_page_start_and_session_events_remain_distinct(self):
+        zns_page = entry.PUBLISHERS[ZNS]
+        reference = {"pid": "100", "tab": "tab-a", "navigation_epoch": 1796800000.0}
+        rows = [navigation(0, zns_page),
+                line(6, "GvNav", f"page start tabId=tab-a url={zns_page}"),
+                line(7, "GvBrowserMedia", "browser media session deactivated tabId=tab-a"),
+                line(8, "GvBrowserMedia", "browser media session activated tabId=tab-a"),
+                line(9, "GvBrowserMedia", "browser media position tabId=tab-a position=1 duration=500 rate=1"),
+                line(11, "GvBrowserMedia", "browser media position tabId=tab-a position=3 duration=500 rate=1")]
+        progress = entry.media_progression_after_boundary("\n".join(rows), ZNS, reference, BASE + 5)
+        sessions = entry.media_session_events_after_boundary("\n".join(rows), reference, BASE + 5)
+        self.assertEqual(progress["status"], "unknown")
+        self.assertEqual(progress["reason"], "top_level_page_start_after_boundary")
+        self.assertEqual(progress["top_level_page_start_after_boundary"], "observed_same_route")
+        self.assertEqual(sessions["status"], "deactivation_then_reactivation")
+        self.assertEqual(sessions["events"], ["deactivated", "activated"])
 
 
 if __name__ == "__main__":

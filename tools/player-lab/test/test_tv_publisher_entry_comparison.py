@@ -52,6 +52,8 @@ class ActivationTests(unittest.TestCase):
         dumps += [(capture_status, "\n".join([CATALOG_LOG, *selected, *final]))] if final else dumps * 4
         epochs = [BASE + 15] + ([BASE + 15 + i for i in range(1, 8)] if extra_moves else [BASE + 18.001])
         with (patch.object(runner, "continuity", return_value=True),
+              patch.object(runner, "pid", return_value={"state": "running", "pid": "100",
+                                                         "diagnostic_status": "success", "probe_method": "pidof"}),
               patch.object(runner, "capture", side_effect=dumps),
               patch.object(runner, "device_epoch", side_effect=epochs),
               patch.object(runner, "wait", return_value="complete"),
@@ -102,6 +104,65 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(result["status"], "publisher_observation_unqualified")
 
 
+class TransportEvidenceTests(unittest.TestCase):
+    def test_passive_wake_and_settled_evidence_are_separate_and_bounded(self):
+        runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda _seconds: None)
+        runner.evidence_mode = "bounded-artifacts"
+        runner.output_dir = Path("/tmp/player-lab-transport-fixture")
+        reference = {"pid": "100", "tab": "test-tab", "navigation_epoch": float(BASE)}
+        state_before = line(1, "GvMedia", "zns helper phase=zns-embedded-observed mode=browser-first tabId=test-tab ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true")
+        state_after = line(3, "GvMedia", "zns media event=playing tabId=test-tab ready=4 paused=false muted=true volume=1.0 networkState=2 mediaError=0 sourcePresent=true rendered=yes autoplay=false controls=true")
+        positions = [line(4, "GvBrowserMedia", "browser media position tabId=test-tab position=5 duration=500 rate=1"),
+                     line(8, "GvBrowserMedia", "browser media position tabId=test-tab position=9 duration=500 rate=1")]
+        initial_log = "\n".join([line(0, "GvNav", f"page start tabId=test-tab url={PUBLISHER}"), state_before])
+        after_log = "\n".join([initial_log, state_after, *positions])
+        probe = {"state": "running", "pid": "100", "diagnostic_status": "success", "probe_method": "ps_fallback",
+                 "pidof_diagnostic_status": "command_unavailable", "fallback_status": "success"}
+        screens = []
+        with (patch.object(runner, "screenshot", side_effect=lambda provider, phase, label:
+                           screens.append(label) or {"status": "captured", "file": label + ".png"}),
+              patch.object(runner, "pid", return_value=probe),
+              patch.object(runner, "device_epoch", return_value=BASE + 2.0),
+              patch.object(runner, "adb", return_value={"status": "success"}) as adb,
+              patch.object(runner, "capture", side_effect=[("complete", initial_log),
+                                                             ("complete", after_log),
+                                                             ("complete", after_log)]),
+              patch.object(runner, "wait", return_value="complete")):
+            result = runner.capture_transport(
+                PROVIDER, "direct", {"navigation_reference": reference}, "100",
+                lambda log, status, continuity: {"repeated_same_route_page_start": "no",
+                                                 "media_session_cycle": "not_observed"})
+        self.assertEqual(screens, ["passive", "after-wake", "settled"])
+        self.assertEqual(result["passive_accessible_player_state"]["muted"], True)
+        self.assertEqual(result["immediate_after_wake_player_state"]["status"], "observed")
+        self.assertEqual(result["post_input_media_time_progression"]["status"], "observed")
+        self.assertEqual(result["actual_audible_output"], "not_tested")
+        self.assertEqual(result["process_probes"]["before_wake"]["probe_method"], "ps_fallback")
+        self.assertIn("KEYCODE_DPAD_UP", adb.call_args.args)
+
+    def test_missing_marker_or_provider_state_does_not_reuse_stale_properties(self):
+        runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda _seconds: None)
+        runner.evidence_mode = "summary-only"
+        reference = {"pid": "100", "tab": "test-tab", "navigation_epoch": float(BASE)}
+        initial_log = line(0, "GvNav", f"page start tabId=test-tab url={PUBLISHER}")
+        probe = {"state": "running", "pid": "100", "diagnostic_status": "success"}
+        with (patch.object(runner, "screenshot", return_value={"status": "not_requested", "file": None}),
+              patch.object(runner, "pid", return_value=probe),
+              patch.object(runner, "device_epoch", return_value=None),
+              patch.object(runner, "adb", return_value={"status": "success"}),
+              patch.object(runner, "capture", return_value=("complete", initial_log)),
+              patch.object(runner, "wait", return_value="complete")):
+            result = runner.capture_transport(
+                "telemicro-canal-5", "direct", {"navigation_reference": reference}, "100",
+                lambda log, status, continuity: {"repeated_same_route_page_start": "no"})
+        self.assertEqual(result["wake_input"]["command_status"], "success")
+        self.assertEqual(result["wake_input"]["pre_dispatch_marker_status"], "unavailable")
+        self.assertEqual(result["immediate_after_wake_player_state"]["status"], "unknown")
+        self.assertEqual(result["settled_player_state"]["status"], "unknown")
+        self.assertEqual(result["post_input_media_time_progression"]["status"], "unknown")
+        self.assertEqual(result["passive_accessible_player_state"]["status"], "not_instrumented_for_provider")
+
+
 class ComparisonFlowTests(unittest.TestCase):
     def run_comparison(self, *, control=True, match=True):
         trace = []
@@ -129,7 +190,10 @@ class ComparisonFlowTests(unittest.TestCase):
             def cold(self, provider, mode, url, seconds):
                 trace.append((provider, mode, seconds))
                 return {"navigation_status": "completed", "measurement_status": "measured",
-                        "media_telemetry_presence_status": "observed" if control else "unknown"}
+                        "route_event_association": "associated",
+                        "process_continuity_status": "cold_process_launched",
+                        "media_telemetry_presence_status": "observed" if control else "unknown",
+                        "media_time_progression": "observed" if control else "unknown"}
 
             def activate(self, provider, catalog, row):
                 trace.append((provider, "activate"))
@@ -157,6 +221,25 @@ class ComparisonFlowTests(unittest.TestCase):
         self.assertEqual(receipt["blocker"], "zns_direct_measurement_control_unqualified")
         self.assertEqual(trace[-1], ("zns-tv", "activate"))
         self.assertEqual(receipt["providers"]["bizz-tv"]["status"], "not_attempted")
+
+    def test_preserved_run_484_receipt_stays_inconclusive_and_records_unattempted_routes(self):
+        fixture = Path(__file__).with_name("fixtures") / "publisher-entry-48446181555.json"
+        receipt = json.loads(fixture.read_text())
+        self.assertEqual(receipt["workflow_job_id"], 148810303308)
+        self.assertEqual(receipt["source_commit"], "f6002051c07ea650b254bfb03ae1ee1535673f40")
+        self.assertEqual(receipt["universal_apk_sha256"], "27450814a310eb86f3a39eeabe5b7e5835b83766b19408942a3cab351a265e7a")
+        self.assertEqual(receipt["application_process_diagnostic"]["pidof_result_in_job_log"], "unavailable")
+        self.assertFalse(receipt["application_process_diagnostic"]["process_absence_confirmed"])
+        self.assertEqual(receipt["zns"]["direct"]["page_start_event_count"], 2)
+        self.assertEqual(receipt["zns"]["direct"]["route_event_association"], "unknown")
+        self.assertEqual(receipt["zns"]["direct"]["media_time_progression"], "unknown")
+        self.assertEqual(receipt["zns"]["direct"]["player_instance_reload"], "unknown")
+        self.assertEqual(receipt["zns"]["catalog"]["official_link"], "catalog_navigation_unverified")
+        self.assertEqual(receipt["zns"]["catalog"]["center_key_dispatched"], "no")
+        self.assertEqual(receipt["remaining_providers"]["telemicro_5"], "not_attempted")
+        self.assertEqual(receipt["remaining_providers"]["rht"], "not_attempted")
+        self.assertEqual(receipt["remaining_providers"]["bizz"], "not_attempted")
+        self.assertIn("No provider playback failure was established.", receipt["interpretation_limits"])
 
     def test_apk_mismatch_stops_before_device_work(self):
         receipt, trace = self.run_comparison(match=False)

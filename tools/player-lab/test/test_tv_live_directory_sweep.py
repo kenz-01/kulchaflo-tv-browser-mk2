@@ -158,19 +158,66 @@ class LiveDirectorySweepTests(unittest.TestCase):
         self.assertEqual(result["telemetry_attribution_status"], "unknown")
         self.assertEqual(result["media_time_progression"], "unknown")
 
-    def test_same_tab_reload_and_route_change_are_reported_and_invalidate_progression(self):
-        reload_start = f"1796720007.000 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"
-        for later_start, expected_status, expected_field in (
-            (reload_start, "same_tab_reload", "same_tab_route_reload_observed"),
-            (reload_start.replace(self.channel["catalogRoute"], "https://kulchaflo.com/channels/another-channel/"),
-             "same_tab_route_change", "same_tab_route_change_observed"),
-        ):
-            with self.subTest(status=expected_status):
-                result = self.parse(self.log + "\n" + later_start)
-                self.assertEqual(result["route_transition_status"], expected_status)
-                self.assertEqual(result[expected_field], "yes")
-                self.assertEqual(result["telemetry_attribution_status"], "unknown")
-                self.assertEqual(result["media_time_progression"], "unknown")
+    def test_repeated_same_route_page_start_is_not_proof_of_reload(self):
+        repeated_start = f"1796720007.000 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"
+        result = self.parse(self.log + "\n" + repeated_start)
+        self.assertEqual(result["route_transition_status"], "repeated_same_route_page_start")
+        self.assertEqual(result["same_tab_route_reload_observed"], "unknown")
+        self.assertEqual(result["telemetry_attribution_status"], "associated")
+        self.assertEqual(result["media_time_progression"], "observed")
+        self.assertEqual(result["measurement_status"], "measured_with_repeated_same_route_page_start")
+
+    def test_progression_samples_cannot_be_paired_across_repeated_page_start(self):
+        repeated_start = f"1796720007.000 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"
+        lines = [self.route_start,
+                 "1796720000.500 100 200 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=tab-a",
+                 "1796720001.000 100 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=10.0 duration=500.0 rate=1.0",
+                 repeated_start,
+                 "1796720008.000 100 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=11.0 duration=500.0 rate=1.0"]
+        result = self.parse("\n".join(lines))
+        self.assertEqual(result["route_event_association"], "associated")
+        self.assertEqual(result["route_transition_status"], "repeated_same_route_page_start")
+        self.assertEqual(result["media_time_progression"], "unknown_after_observation_boundary")
+        self.assertEqual(result["session_bound_position_samples"], 1)
+        self.assertIsNone(result["media_progression_page_start_epoch"])
+
+    def test_new_activation_and_progression_are_attributed_to_later_same_route_start(self):
+        repeated_start = f"1796720007.000 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"
+        lines = [self.route_start,
+                 "1796720001.000 100 200 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=tab-a",
+                 "1796720002.000 100 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=30.0 duration=500.0 rate=1.0",
+                 repeated_start,
+                 "1796720008.000 100 200 I KfMkIIGV:GvBrowserMedia: browser media session activated tabId=tab-a",
+                 "1796720009.000 100 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=0.0 duration=500.0 rate=1.0",
+                 "1796720011.000 100 200 D KfMkIIGV:GvBrowserMedia: browser media position tabId=tab-a position=2.0 duration=500.0 rate=1.0"]
+        result = self.parse("\n".join(lines))
+        self.assertEqual(result["media_time_progression"], "observed")
+        self.assertEqual(result["media_progression_page_start_epoch"], 1796720007.0)
+        self.assertEqual(result["page_start_to_confirmed_progression_ms"], 4000.0)
+        self.assertEqual(result["same_tab_route_reload_observed"], "unknown")
+
+    def test_different_pid_start_is_not_reported_as_same_process_reload(self):
+        later = f"1796720007.000 999 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"
+        result = self.parse(self.log + "\n" + later)
+        self.assertEqual(result["route_transition_status"], "different_process_route_start")
+        self.assertEqual(result["same_tab_route_reload_observed"], "unknown")
+        self.assertEqual(result["telemetry_attribution_status"], "unknown")
+
+    def test_route_association_reports_process_boundary_reason(self):
+        unknown_process = self.parse(self.log, continuity="unknown")
+        self.assertEqual(unknown_process["route_event_association"], "unknown")
+        self.assertEqual(unknown_process["route_event_association_reason"], "process_continuity_unverified")
+        self.assertEqual(unknown_process["process_continuity_status"], "unknown")
+        wrong_pid = self.parse(self.log, pid="999")
+        self.assertEqual(wrong_pid["route_event_association_reason"], "route_start_process_identity_mismatch")
+
+    def test_same_tab_route_change_remains_unattributable(self):
+        later = "1796720007.000 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url=https://kulchaflo.com/channels/another-channel/"
+        result = self.parse(self.log + "\n" + later)
+        self.assertEqual(result["route_transition_status"], "same_tab_route_change")
+        self.assertEqual(result["same_tab_route_change_observed"], "yes")
+        self.assertEqual(result["telemetry_attribution_status"], "unknown")
+        self.assertEqual(result["media_time_progression"], "unknown")
 
     def test_malformed_or_non_monotonic_later_route_boundary_is_unknown(self):
         later_start = f"{self.start} 100 200 I KfMkIIGV:GvNav: page start tabId=tab-a url={self.channel['catalogRoute']}"

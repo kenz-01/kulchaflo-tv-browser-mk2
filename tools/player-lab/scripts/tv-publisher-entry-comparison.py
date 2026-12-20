@@ -11,7 +11,9 @@ import time
 from pathlib import Path
 
 from tv_pid_logcat import capture_pid_logcat
-from tv_publisher_entry import PUBLISHERS, _events, classify_entry, observe_entry, sweep
+from tv_publisher_entry import (PUBLISHERS, _events, classify_entry, media_progression_after_boundary,
+                                media_session_events_after_boundary, observe_entry, scoped_player_state,
+                                sweep)
 
 PROVIDERS = ("zns-tv", "telemicro-canal-5", "rht-radio-haute-tension-tv", "bizz-tv")
 DIRECT_SECONDS = POST_SECONDS = 60
@@ -24,7 +26,9 @@ FOCUS_LINE = re.compile(r"KfMkIIGV:GvInput:\s+publisher entry focus tabId=([\w-]
 
 
 class Blocked(Exception):
-    pass
+    def __init__(self, code, details=None):
+        super().__init__(code)
+        self.details = details
 
 
 def focus_receipt(log, reference, nonce, action, after, before=None):
@@ -74,6 +78,14 @@ class Comparison:
     def pid(self):
         return sweep.app_pid(runner=self.command)
 
+    @staticmethod
+    def process_receipt(value):
+        return {key: value.get(key, fallback) for key, fallback in (
+            ("state", "unknown"), ("pid", None), ("diagnostic_status", "unknown"),
+            ("probe_method", "unknown"), ("pidof_diagnostic_status", "unknown"),
+            ("fallback_status", "not_used"),
+        )}
+
     def capture(self, pid):
         return capture_pid_logcat(
             pid, lambda line: sweep.TAG.match(line) or "KfMkIIGV:GvInput: publisher entry focus " in line,
@@ -85,6 +97,91 @@ class Comparison:
         used = self.pid()
         return used["state"] == "running" and used["diagnostic_status"] == "success" and used["pid"] == pid
 
+    def screenshot(self, provider, phase, label):
+        if getattr(self, "evidence_mode", "summary-only") != "bounded-artifacts":
+            return {"status": "not_requested", "file": None}
+        if not re.fullmatch(r"[a-z0-9-]+", f"{provider}-{phase}-{label}"):
+            return {"status": "invalid_label", "file": None}
+        output_dir = getattr(self, "output_dir", None)
+        if output_dir is None:
+            return {"status": "output_directory_unavailable", "file": None}
+        try:
+            return sweep.bounded_screenshot(f"publisher-entry-{provider}-{phase}-{label}", output_dir,
+                                             runner=self.command, fast=True)
+        except Blocked:
+            return {"status": "budget_exhausted", "file": None}
+
+    def capture_transport(self, provider, phase, observation, pid, reobserve):
+        """Capture a passive UI, one ordinary UP wake, and a settled UI sample.
+
+        The key is a diagnostic input, not proof of player-control delivery. It
+        never targets Play, mute, volume, seek, or fullscreen explicitly.
+        """
+        reference = observation.get("navigation_reference")
+        passive_screen = self.screenshot(provider, phase, "passive")
+        passive_capture_status, passive_log = self.capture(pid)
+        passive_state = scoped_player_state(passive_log, provider, reference,
+                                            capture_status=passive_capture_status)
+        before_probe = self.process_receipt(self.pid())
+        before_continuity = (before_probe["state"] == "running" and before_probe["diagnostic_status"] == "success"
+                             and before_probe["pid"] == pid)
+        marker = self.device_epoch() if reference and before_continuity else None
+        dispatch = self.adb("shell", "input", "keyevent", "KEYCODE_DPAD_UP")
+        immediate_screen = self.screenshot(provider, phase, "after-wake")
+        immediate_capture_status, immediate_log = self.capture(pid)
+        immediate_probe = self.process_receipt(self.pid())
+        immediate_state = (scoped_player_state(immediate_log, provider, reference,
+                                               capture_status=immediate_capture_status,
+                                               after_epoch=marker)
+                           if marker is not None and dispatch["status"] == "success"
+                           else {"status": "unknown", "reason": "marker_unavailable_or_key_dispatch_failed",
+                                 "muted": None, "volume": None, "volume_state": "unknown",
+                                 "paused": None, "autoplay": None, "actual_audible_output": "not_tested"})
+        settled_started = self.clock()
+        settled_window = self.wait(settled_started, 4)
+        settled_screen = self.screenshot(provider, phase, "settled")
+        settled_capture_status, settled_log = self.capture(pid)
+        settled_probe = self.process_receipt(self.pid())
+        settled_state = (scoped_player_state(settled_log, provider, reference,
+                                             capture_status=settled_capture_status,
+                                             after_epoch=marker)
+                         if marker is not None and dispatch["status"] == "success"
+                         else {"status": "unknown", "reason": "marker_unavailable_or_key_dispatch_failed",
+                               "muted": None, "volume": None, "volume_state": "unknown",
+                               "paused": None, "autoplay": None, "actual_audible_output": "not_tested"})
+        final_observation = reobserve(settled_log, settled_capture_status,
+                                      "yes" if (settled_probe["state"] == "running"
+                                                and settled_probe["diagnostic_status"] == "success"
+                                                and settled_probe["pid"] == pid) else "unknown")
+        post_progression = (media_progression_after_boundary(
+            settled_log, provider, reference, marker, capture_status=settled_capture_status)
+            if marker is not None and dispatch["status"] == "success"
+            else {"status": "unknown", "reason": "marker_unavailable_or_key_dispatch_failed",
+                  "sample_count": 0, "counter_reset": "unknown", "actual_picture": "not_tested"})
+        return {
+            "passive_screenshot": passive_screen,
+            "passive_capture_status": passive_capture_status,
+            "passive_accessible_player_state": passive_state,
+            "wake_input": {"key": "KEYCODE_DPAD_UP", "command_status": dispatch["status"],
+                           "input_delivery_time": "unknown", "input_causation": "not_established",
+                           "pre_dispatch_marker_status": "captured" if marker is not None else "unavailable",
+                           "pre_dispatch_epoch": marker},
+            "immediate_after_wake_screenshot": immediate_screen,
+            "immediate_after_wake_player_state": immediate_state,
+            "settled_after_four_seconds_screenshot": settled_screen,
+            "settled_window_status": settled_window,
+            "settled_player_state": settled_state,
+            "post_input_media_time_progression": post_progression,
+            "player_repeated_same_route_page_start": final_observation.get("repeated_same_route_page_start", "unknown"),
+            "media_session_events_after_marker": media_session_events_after_boundary(
+                settled_log, reference, marker, capture_status=settled_capture_status),
+            "media_time_counter_reset_after_marker": post_progression.get("counter_reset", "unknown"),
+            "process_probes": {"before_wake": before_probe, "after_immediate_sample": immediate_probe,
+                               "after_settled_sample": settled_probe},
+            "transport_controls_visual_assessment": "requires_screenshot_review",
+            "actual_audible_output": "not_tested",
+        }
+
     def launch(self, url):
         return self.adb("shell", "am", "start", "-W", "-n", sweep.ACTIVITY, "-e", "url", url, timeout=12)
 
@@ -92,7 +189,10 @@ class Comparison:
         stopped = self.adb("shell", "am", "force-stop", sweep.PACKAGE)
         absent = self.pid()
         if stopped["status"] != "success" or absent["state"] != "absent" or absent["diagnostic_status"] != "success":
-            raise Blocked("cold_process_absence_unverified")
+            raise Blocked("cold_process_absence_unverified", {
+                "force_stop_command_status": stopped["status"],
+                "process_probe_before_launch": self.process_receipt(absent),
+            })
         if self.adb("logcat", "-c")["status"] != "success":
             raise Blocked("log_clear_failed")
         started = self.clock()
@@ -101,7 +201,12 @@ class Comparison:
         pid = first["pid"] if first["state"] == "running" and first["diagnostic_status"] == "success" else None
         window = self.wait(started, seconds)
         status, log = self.capture(pid)
-        continuous = pid and self.continuity(pid)
+        continuity_probe = self.process_receipt(self.pid()) if pid else {"state": "unknown", "pid": None,
+                                                                         "diagnostic_status": "launch_pid_unavailable",
+                                                                         "probe_method": "unknown"}
+        continuous = (pid and continuity_probe["state"] == "running"
+                      and continuity_probe["diagnostic_status"] == "success"
+                      and continuity_probe["pid"] == pid)
         observation = observe_entry(
             log, provider, mode, expected_pid=pid, capture_status=status,
             observation_window_status=window, command_status=launch["status"],
@@ -109,7 +214,24 @@ class Comparison:
         )
         observation.update({"cold_baseline": "confirmed_absent", "browser_data": "retained",
                             "command_status": launch["status"], "window_target_seconds": seconds,
+                            "process_probe_before_launch": self.process_receipt(absent),
+                            "process_probe_status_at_launch": first["diagnostic_status"],
+                            "process_state_at_launch": first["state"],
+                            "process_probe_method_at_launch": first.get("probe_method", "unknown"),
+                            "pidof_diagnostic_status_at_launch": first.get("pidof_diagnostic_status", "unknown"),
+                            "process_probe_at_observation_end": continuity_probe,
+                            "process_continuity_status": "cold_process_launched" if continuous else "unknown",
                             "elapsed_through_capture_seconds": round(self.clock() - started, 3)})
+        if (mode == "direct" and pid and observation.get("navigation_status") == "completed"
+                and observation.get("route_event_association") == "associated"):
+            def reobserve(log, capture_status, process_continuity):
+                return observe_entry(log, provider, "direct", expected_pid=pid,
+                                     capture_status=capture_status,
+                                     observation_window_status=window,
+                                     command_status=launch["status"],
+                                     process_continuity=process_continuity)
+            observation["transport_wake_evidence"] = self.capture_transport(
+                provider, "direct", observation, pid, reobserve)
         if mode == "catalog":
             reference = observation["navigation_reference"]
             observation["passive_same_tab_publisher_start"] = "unknown"
@@ -154,6 +276,11 @@ class Comparison:
         for _ in range(MAX_FOCUS_MOVES):
             if self.remaining() < POST_SECONDS + 15:
                 raise Blocked("insufficient_budget_for_activation")
+            process_probe = self.process_receipt(self.pid())
+            if not (process_probe["state"] == "running" and process_probe["diagnostic_status"] == "success"
+                    and process_probe["pid"] == pid):
+                return {"status": "catalog_pid_changed", "directional_moves": moves,
+                        "process_probe_before_directional_key": process_probe}
             boundary = self.device_epoch()
             if boundary is None or boundary <= reference["navigation_epoch"]:
                 return {"status": "focus_timestamp_unavailable", "directional_moves": moves}
@@ -183,8 +310,12 @@ class Comparison:
             direction = receipt[2]
         if selected is None:
             return {"status": "official_link_unreachable_via_normal_focus", "directional_moves": moves}
-        if not self.continuity(pid):
-            return {"status": "catalog_pid_changed", "directional_moves": moves}
+        catalog_process_probe = self.process_receipt(self.pid())
+        if not (catalog_process_probe["state"] == "running"
+                and catalog_process_probe["diagnostic_status"] == "success"
+                and catalog_process_probe["pid"] == pid):
+            return {"status": "catalog_pid_changed", "directional_moves": moves,
+                    "process_probe_before_center": catalog_process_probe}
         boundary = self.device_epoch()
         if boundary is None or boundary <= selected:
             return {"status": "pre_dispatch_timestamp_unavailable_or_unordered", "directional_moves": moves}
@@ -205,33 +336,59 @@ class Comparison:
         bounded_activation = (focus_receipt(log, reference, nonce, "activate", boundary, first_start)
                               if first_start else None)
         confirmed = status == "complete" and bounded_activation == activation and activation and activation[1] == "confirmed"
+        continuity_probe = self.process_receipt(self.pid())
+        continuity_after = (continuity_probe["state"] == "running"
+                            and continuity_probe["diagnostic_status"] == "success"
+                            and continuity_probe["pid"] == pid)
         observation = observe_entry(
             log, provider, "official_link", expected_pid=pid, capture_status=status,
             observation_window_status=window, command_status=dispatch["status"],
-            process_continuity="yes" if self.continuity(pid) else "unknown",
+            process_continuity="yes" if continuity_after else "unknown",
             pre_dispatch_epoch=boundary if confirmed else None,
             catalog_tab=reference["tab"], catalog_navigation_epoch=reference["navigation_epoch"],
         )
         status = ("observed" if observation["route_event_association"] == "associated"
                   and observation["measurement_status"] == "measured"
                   else "publisher_observation_unqualified")
-        return {**row["official_link"], **observation, "status": status,
+        result = {**row["official_link"], **observation, "status": status,
                 "activation_recheck": ("confirmed" if confirmed else "selection_changed"
                                        if status == "complete" and activation and activation[1] == "selection_changed"
                                        else "unverified"),
                 "window_target_seconds": POST_SECONDS,
                 "elapsed_through_capture_seconds": round(self.clock() - started, 3)}
+        result["process_probe_at_publisher_window_end"] = continuity_probe
+        if (pid and observation.get("navigation_status") == "completed"
+                and observation.get("route_event_association") == "associated"
+                and observation.get("navigation_reference")):
+            context = {"pre_dispatch_epoch": boundary if confirmed else None,
+                       "catalog_tab": reference["tab"],
+                       "catalog_navigation_epoch": reference["navigation_epoch"]}
+            def reobserve(log, capture_status, process_continuity):
+                return observe_entry(log, provider, "official_link", expected_pid=pid,
+                                     capture_status=capture_status,
+                                     observation_window_status=window,
+                                     command_status=dispatch["status"],
+                                     process_continuity=process_continuity,
+                                     **context)
+            result["transport_wake_evidence"] = self.capture_transport(
+                provider, "official-link", result, pid, reobserve)
+        return result
 
 
 def control_qualified(observation):
     return (observation["navigation_status"] == "completed"
-            and observation["measurement_status"] == "measured"
-            and observation["media_telemetry_presence_status"] == "observed")
+            and observation["measurement_status"] in {
+                "measured", "measured_with_repeated_same_route_page_start"}
+            and observation["route_event_association"] == "associated"
+            and observation["process_continuity_status"] in {"yes", "cold_process_launched"}
+            and observation["media_time_progression"] == "observed")
 
 
 def execute(apk, out, expected_hash, *, factory=Comparison):
     started = time.monotonic()
     comparison = factory(started + DIAGNOSTIC_SECONDS)
+    comparison.output_dir = out
+    comparison.evidence_mode = os.getenv("TV_EVIDENCE_MODE", "summary-only")
     receipt = {
         "schema_version": 1, "receipt_finalized": False, "status": "incomplete",
         "selected_profile": "publisher-entry", "source_commit": os.getenv("GITHUB_SHA", "unknown"),
@@ -290,6 +447,8 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
                              for row in receipt["providers"].values()) else "incomplete")
     except Blocked as exc:
         receipt["blocker"] = str(exc)
+        if exc.details is not None:
+            receipt["blocker_details"] = exc.details
     except (OSError, ValueError):
         receipt["blocker"] = "diagnostic_io_or_invalid_environment_receipt"
     finally:
