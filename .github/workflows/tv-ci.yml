@@ -1,29 +1,27 @@
-name: TV deterministic CI
+name: TV deterministic CI - private S20 FE APK
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [demo/s20fe-universal-apk-20261226]
 
 permissions:
   contents: read
 
 concurrency:
-  group: tv-ci-${{ github.workflow }}-${{ github.ref }}
+  group: tv-s20fe-demo-build
   cancel-in-progress: true
 
 jobs:
-  deterministic:
-    name: Android deterministic gate
+  universal:
+    name: Build Universal release APK (private demo)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - name: Checkout exact head
+      - name: Checkout pinned main source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: f1bdb4ec436c62db5dc6692adead1a8e19c88266
+          persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -34,32 +32,32 @@ jobs:
         run: chmod +x gradlew
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
-      - name: Compile and test GeckoView runtime
-        run: ./gradlew :app-gv:test :app-gv:assembleBraviaRelease --console=plain
-      - name: Prepare Bravia APK artifact
+      - name: Build Universal release APK
+        run: ./gradlew :app-gv:assembleUniversalRelease --console=plain
+      - name: Validate APK and record provenance
+        shell: bash
         run: |
           set -euo pipefail
-          d153_apk='app-gv/build/outputs/apk/bravia/release/app-gv-bravia-release.apk'
-          d153_artifact_dir="$RUNNER_TEMP/bravia-candidate"
-          test -s "$d153_apk"
-          mkdir -p "$d153_artifact_dir"
-          cp "$d153_apk" "$d153_artifact_dir/app-gv-bravia-release.apk"
-          (cd "$d153_artifact_dir" && sha256sum app-gv-bravia-release.apk > SHA256SUMS.txt)
-          d153_commit="$(git rev-parse HEAD)"
-          cat > "$d153_artifact_dir/BUILD_PROVENANCE.txt" <<EOF
-          repository=${{ github.repository }}
-          source_commit=$d153_commit
-          variant=braviaRelease
-          artifact=app-gv-bravia-release.apk
-          signing=Android Debug certificate
-          acceptance=build candidate only; no emulator or physical TV verification
-          EOF
-      - name: Upload Bravia test APK for same-repository pull requests
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+          apk=app-gv/build/outputs/apk/universal/release/app-gv-universal-release.apk
+          test -s "$apk"
+          test "$(git rev-parse HEAD)" = f1bdb4ec436c62db5dc6692adead1a8e19c88266
+          mkdir -p "$RUNNER_TEMP/phone-candidate"
+          cp "$apk" "$RUNNER_TEMP/phone-candidate/"
+          unzip -l "$apk" > "$RUNNER_TEMP/apk-entries.txt"
+          grep -q 'lib/arm64-v8a/.*\.so' "$RUNNER_TEMP/apk-entries.txt"
+          apksigner="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$apksigner"
+          "$apksigner" verify --print-certs "$apk"
+          (
+            cd "$RUNNER_TEMP/phone-candidate"
+            sha256sum app-gv-universal-release.apk > SHA256SUMS.txt
+            printf '%s\n' 'repository=kenz-01/kulchaflo-tv-browser-mk2' 'source_commit=f1bdb4ec436c62db5dc6692adead1a8e19c88266' 'variant=universalRelease' 'abi=arm64-v8a,armeabi-v7a,x86_64' 'signing=Android debug certificate as configured in source' 'acceptance=private demo build; not phone or Bravia playback qualified' > BUILD_PROVENANCE.txt
+          )
+      - name: Upload private phone candidate
         uses: actions/upload-artifact@v4
         with:
-          name: bravia-test-candidate-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/bravia-candidate/
+          name: kulchaflo-tv-s20fe-universal-f1bdb4e
+          path: ${{ runner.temp }}/phone-candidate/
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
