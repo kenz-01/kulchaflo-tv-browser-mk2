@@ -1,4 +1,4 @@
-name: TV deterministic CI - private S20 FE APK
+name: TV deterministic CI - private S20 FE ARM64 APK
 
 on:
   push:
@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  universal:
-    name: Build Universal release APK (private demo)
+  arm64:
+    name: Build ARM64-only release APK (private demo)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +32,21 @@ jobs:
         run: chmod +x gradlew
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
-      - name: Build Universal release APK
+      - name: Select only the S20 FE ARM64 ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app-gv/build.gradle.kts')
+          s = p.read_text()
+          old = 'abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")'
+          assert s.count(old) == 1, 'Expected one original Universal ABI selection'
+          p.write_text(s.replace(old, 'abiFilters += "arm64-v8a"'))
+          PY
+          test "$(git diff --name-only)" = app-gv/build.gradle.kts
+          git diff -- app-gv/build.gradle.kts
+      - name: Build ARM64-only release APK
         run: ./gradlew :app-gv:assembleUniversalRelease --console=plain
       - name: Validate APK and record provenance
         shell: bash
@@ -41,23 +55,29 @@ jobs:
           apk=app-gv/build/outputs/apk/universal/release/app-gv-universal-release.apk
           test -s "$apk"
           test "$(git rev-parse HEAD)" = f1bdb4ec436c62db5dc6692adead1a8e19c88266
-          mkdir -p "$RUNNER_TEMP/phone-candidate"
-          cp "$apk" "$RUNNER_TEMP/phone-candidate/"
-          unzip -l "$apk" > "$RUNNER_TEMP/apk-entries.txt"
-          grep -q 'lib/arm64-v8a/.*\.so' "$RUNNER_TEMP/apk-entries.txt"
+          test "$(git diff --name-only)" = app-gv/build.gradle.kts
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-entries.txt"
+          grep -q '^lib/arm64-v8a/.*\.so$' "$RUNNER_TEMP/apk-entries.txt"
+          test "$(awk -F/ '$1=="lib" && $NF ~ /\.so$/ {print $2}' "$RUNNER_TEMP/apk-entries.txt" | sort -u)" = arm64-v8a
+          size="$(stat -c %s "$apk")"
+          echo "ARM64 APK bytes: $size"
+          test "$size" -lt 250000000
           apksigner="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -x "$apksigner"
           "$apksigner" verify --print-certs "$apk"
+          mkdir -p "$RUNNER_TEMP/phone-candidate"
+          cp "$apk" "$RUNNER_TEMP/phone-candidate/KulchaFlo-TV-ARM64.apk"
+          git diff -- app-gv/build.gradle.kts > "$RUNNER_TEMP/phone-candidate/ABI_SELECTION.patch"
           (
             cd "$RUNNER_TEMP/phone-candidate"
-            sha256sum app-gv-universal-release.apk > SHA256SUMS.txt
-            printf '%s\n' 'repository=kenz-01/kulchaflo-tv-browser-mk2' 'source_commit=f1bdb4ec436c62db5dc6692adead1a8e19c88266' 'variant=universalRelease' 'abi=arm64-v8a,armeabi-v7a,x86_64' 'signing=Android debug certificate as configured in source' 'acceptance=private demo build; not phone or Bravia playback qualified' > BUILD_PROVENANCE.txt
+            sha256sum KulchaFlo-TV-ARM64.apk ABI_SELECTION.patch > SHA256SUMS.txt
+            printf '%s\n' 'repository=kenz-01/kulchaflo-tv-browser-mk2' 'source_commit=f1bdb4ec436c62db5dc6692adead1a8e19c88266' 'variant=universalRelease with build-local ABI-only selection' 'abi=arm64-v8a' "apk_size_bytes=$size" 'signing=Android debug certificate as configured in source' 'acceptance=private demo build; phone playback not yet qualified' > BUILD_PROVENANCE.txt
           )
-      - name: Upload private phone candidate
+      - name: Upload compressed private ARM64 candidate
         uses: actions/upload-artifact@v4
         with:
-          name: kulchaflo-tv-s20fe-universal-f1bdb4e
+          name: kulchaflo-tv-s20fe-arm64-f1bdb4e
           path: ${{ runner.temp }}/phone-candidate/
           if-no-files-found: error
           retention-days: 1
-          compression-level: 0
+          compression-level: 6
