@@ -21,6 +21,8 @@ DIRECT_SECONDS = POST_SECONDS = 60
 CATALOG_SECONDS = 15
 DIAGNOSTIC_SECONDS = 1200
 MAX_FOCUS_MOVES = 8
+MAX_SCREENSHOTS = 24
+MAX_SCREENSHOT_TOTAL_BYTES = MAX_SCREENSHOTS * sweep.MAX_SCREENSHOT_BYTES
 FOCUS_LINE = re.compile(r"KfMkIIGV:GvInput:\s+publisher entry focus tabId=([\w-]+) "
                         r"nonce=([a-f0-9]{32}) status=(verified|unavailable|confirmed|selection_changed) "
                         r"action=(up|down|left|right|activate) next=(up|down|left|right|none)$")
@@ -50,6 +52,8 @@ class Comparison:
         self.deadline = deadline
         self.clock = clock
         self.sleep = sleep
+        self.screenshot_plan = {}
+        self.screenshot_attempts = []
 
     def remaining(self):
         remaining = self.deadline - self.clock()
@@ -98,19 +102,94 @@ class Comparison:
         used = self.pid()
         return used["state"] == "running" and used["diagnostic_status"] == "success" and used["pid"] == pid
 
-    def screenshot(self, provider, phase, label):
+    @staticmethod
+    def process_integrity(probe, expected_pid=None):
+        if probe.get("diagnostic_status") != "success":
+            return "diagnostic_unavailable"
+        if probe.get("state") == "absent":
+            return "confirmed_absent"
+        if (probe.get("state") == "running" and isinstance(probe.get("pid"), str)
+                and (expected_pid is None or probe.get("pid") == expected_pid)):
+            return "verified"
+        return "identity_mismatch_or_unknown"
+
+    def expect_screenshot_group(self, group_id, provider, phase, variants, *, alternatives=None):
+        self.screenshot_plan[group_id] = {
+            "group_id": group_id, "provider": provider, "phase": phase,
+            "expected_variants": list(variants), "alternative_variant_sets": alternatives or [],
+        }
+
+    def screenshot(self, provider, phase, label, *, group_id=None):
+        group_id = group_id or f"{provider}:{phase}:{label}"
+        if group_id not in self.screenshot_plan:
+            self.expect_screenshot_group(group_id, provider, phase, [label])
         if getattr(self, "evidence_mode", "summary-only") != "bounded-artifacts":
-            return {"status": "not_requested", "file": None}
-        if not re.fullmatch(r"[a-z0-9-]+", f"{provider}-{phase}-{label}"):
-            return {"status": "invalid_label", "file": None}
-        output_dir = getattr(self, "output_dir", None)
-        if output_dir is None:
-            return {"status": "output_directory_unavailable", "file": None}
-        try:
-            return sweep.bounded_screenshot(f"publisher-entry-{provider}-{phase}-{label}", output_dir,
-                                             runner=self.command, fast=True)
-        except Blocked:
-            return {"status": "budget_exhausted", "file": None}
+            result = {"status": "not_requested", "file": None}
+        elif len(self.screenshot_attempts) >= MAX_SCREENSHOTS:
+            result = {"status": "screenshot_count_limit", "file": None}
+        elif not re.fullmatch(r"[a-z0-9-]+", f"{provider}-{phase}-{label}"):
+            result = {"status": "invalid_label", "file": None}
+        elif getattr(self, "output_dir", None) is None:
+            result = {"status": "output_directory_unavailable", "file": None}
+        else:
+            try:
+                result = sweep.bounded_screenshot(f"publisher-entry-{provider}-{phase}-{label}",
+                                                   self.output_dir, runner=self.command, fast=True)
+            except Blocked:
+                result = {"status": "budget_exhausted", "file": None}
+            except (OSError, ValueError):
+                result = {"status": "capture_error", "file": None}
+        size = None
+        if result.get("status") == "captured" and result.get("file"):
+            try:
+                size = (self.output_dir / result["file"]).stat().st_size
+            except OSError:
+                size = None
+        record = {"group_id": group_id, "provider": provider, "phase": phase,
+                  "label": label, "status": result.get("status", "unknown"),
+                  "file": result.get("file"), "bytes": size}
+        self.screenshot_attempts.append(record)
+        return result
+
+    def screenshot_inventory(self):
+        groups = []
+        for expected in self.screenshot_plan.values():
+            attempts = [item for item in self.screenshot_attempts if item["group_id"] == expected["group_id"]]
+            variants = {item["label"] for item in attempts}
+            successful = {item["label"] for item in attempts if item["status"] == "captured"}
+            alternatives = expected["alternative_variant_sets"]
+            matched_alternative = next((options for options in alternatives if set(options) <= successful), None)
+            if getattr(self, "evidence_mode", "summary-only") != "bounded-artifacts":
+                outcome = "not_requested"
+            elif not attempts:
+                outcome = "not_reached"
+            elif matched_alternative is not None:
+                outcome = "captured"
+            elif set(expected["expected_variants"]) <= successful:
+                outcome = "captured"
+            elif successful:
+                outcome = "partial"
+            else:
+                outcome = "missing"
+            groups.append({**expected, "outcome": outcome, "attempted_variants": sorted(variants),
+                           "captured_variants": sorted(successful), "attempts": attempts})
+        captured = [item for item in self.screenshot_attempts if item["status"] == "captured"]
+        capture_attempts = [item for item in self.screenshot_attempts
+                            if item["status"] not in {"not_requested", "screenshot_count_limit",
+                                                       "invalid_label", "output_directory_unavailable"}]
+        total_bytes = sum(item["bytes"] or 0 for item in captured)
+        return {"mode": getattr(self, "evidence_mode", "summary-only"),
+                "maximum_images": MAX_SCREENSHOTS,
+                "maximum_bytes_each": sweep.MAX_SCREENSHOT_BYTES,
+                "maximum_total_bytes": MAX_SCREENSHOT_TOTAL_BYTES,
+                "requested_count": len(self.screenshot_attempts), "capture_attempt_count": len(capture_attempts),
+                "captured_count": len(captured),
+                "captured_bytes": total_bytes,
+                "limits_respected": (len(capture_attempts) <= MAX_SCREENSHOTS
+                                     and total_bytes <= MAX_SCREENSHOT_TOTAL_BYTES
+                                     and all((item["bytes"] or 0) <= sweep.MAX_SCREENSHOT_BYTES
+                                             for item in captured)),
+                "groups": groups}
 
     def capture_transport(self, provider, phase, observation, pid, reobserve):
         """Capture a passive UI, one ordinary UP wake, and a settled UI sample.
@@ -119,7 +198,12 @@ class Comparison:
         never targets Play, mute, volume, seek, or fullscreen explicitly.
         """
         reference = observation.get("navigation_reference")
-        passive_screen = self.screenshot(provider, phase, "passive")
+        group_id = (f"{provider}:official-link:result" if phase == "official-link"
+                    else f"{provider}:{phase}:transport")
+        if group_id not in self.screenshot_plan:
+            self.expect_screenshot_group(group_id, provider, phase, [],
+                                         alternatives=[["passive", "after-wake", "settled"], ["failure-state"]])
+        passive_screen = self.screenshot(provider, phase, "passive", group_id=group_id)
         passive_capture_status, passive_log = self.capture(pid)
         passive_state = scoped_player_state(passive_log, provider, reference,
                                             capture_status=passive_capture_status)
@@ -128,11 +212,17 @@ class Comparison:
         before_probe = self.process_receipt(self.pid())
         before_continuity = (before_probe["state"] == "running" and before_probe["diagnostic_status"] == "success"
                              and before_probe["pid"] == pid)
+        if not reference or not before_continuity:
+            self.screenshot(provider, phase, "failure-state", group_id=group_id)
+            raise Blocked("process_continuity_unverified_before_transport", {
+                "process_probe": before_probe, "navigation_reference_status": "available" if reference else "missing"})
         marker = self.device_epoch() if reference and before_continuity else None
         dispatch = self.adb("shell", "input", "keyevent", "KEYCODE_DPAD_UP")
-        immediate_screen = self.screenshot(provider, phase, "after-wake")
+        immediate_screen = self.screenshot(provider, phase, "after-wake", group_id=group_id)
         immediate_capture_status, immediate_log = self.capture(pid)
         immediate_probe = self.process_receipt(self.pid())
+        if self.process_integrity(immediate_probe, pid) != "verified":
+            raise Blocked("process_continuity_lost_after_transport_input", {"process_probe": immediate_probe})
         immediate_state = (scoped_player_state(immediate_log, provider, reference,
                                                capture_status=immediate_capture_status,
                                                after_epoch=marker)
@@ -147,9 +237,11 @@ class Comparison:
                   "reason": "marker_unavailable_or_key_dispatch_failed", "actual_audible_output": "not_tested"})
         settled_started = self.clock()
         settled_window = self.wait(settled_started, 4)
-        settled_screen = self.screenshot(provider, phase, "settled")
+        settled_screen = self.screenshot(provider, phase, "settled", group_id=group_id)
         settled_capture_status, settled_log = self.capture(pid)
         settled_probe = self.process_receipt(self.pid())
+        if self.process_integrity(settled_probe, pid) != "verified":
+            raise Blocked("process_continuity_lost_after_transport_settle", {"process_probe": settled_probe})
         settled_state = (scoped_player_state(settled_log, provider, reference,
                                              capture_status=settled_capture_status,
                                              after_epoch=marker)
@@ -213,6 +305,8 @@ class Comparison:
             raise Blocked("log_clear_failed")
         started = self.clock()
         launch = self.launch(url)
+        if provider == "zns-tv" and mode == "direct":
+            self.screenshot("zns-tv", "direct", "launch", group_id="app-launch")
         first = self.pid()
         pid = first["pid"] if first["state"] == "running" and first["diagnostic_status"] == "success" else None
         window = self.wait(started, seconds)
@@ -228,6 +322,8 @@ class Comparison:
             observation_window_status=window, command_status=launch["status"],
             process_continuity="cold_process_launched" if continuous else "unknown",
         )
+        screenshot_group = f"{provider}:{mode}:observation-end"
+        self.screenshot(provider, mode, "observation-end", group_id=screenshot_group)
         if observation.get("navigation_reference"):
             observation["browser_media_session_state"] = browser_media_session_state(
                 log, provider, observation["navigation_reference"], entry=mode, capture_status=status)
@@ -239,9 +335,13 @@ class Comparison:
                             "process_probe_method_at_launch": first.get("probe_method", "unknown"),
                             "pidof_diagnostic_status_at_launch": first.get("pidof_diagnostic_status", "unknown"),
                             "process_probe_at_observation_end": continuity_probe,
+                            "process_integrity_status": ("verified" if continuous else
+                                                         self.process_integrity(continuity_probe, pid)
+                                                         if pid else self.process_integrity(first)),
                             "process_continuity_status": "cold_process_launched" if continuous else "unknown",
                             "elapsed_through_capture_seconds": round(self.clock() - started, 3)})
-        if (mode == "direct" and pid and observation.get("navigation_status") == "completed"
+        if (mode == "direct" and provider == "zns-tv" and pid
+                and observation.get("navigation_status") == "completed"
                 and observation.get("route_event_association") == "associated"):
             def reobserve(log, capture_status, process_continuity):
                 return observe_entry(log, provider, "direct", expected_pid=pid,
@@ -283,7 +383,10 @@ class Comparison:
         if self.remaining() < POST_SECONDS + 15:
             raise Blocked("insufficient_budget_for_activation")
         if not self.continuity(pid):
-            return {"status": "catalog_pid_changed"}
+            probe = self.process_receipt(self.pid())
+            return {"status": "catalog_pid_changed",
+                    "process_integrity_status": self.process_integrity(probe, pid),
+                    "process_probe_before_focus": probe}
         nonce = secrets.token_hex(16)
         probe = self.adb("shell", "am", "start", "-W", "-n", sweep.ACTIVITY,
                          "--es", "tv_publisher_entry_probe", nonce)
@@ -299,6 +402,7 @@ class Comparison:
             if not (process_probe["state"] == "running" and process_probe["diagnostic_status"] == "success"
                     and process_probe["pid"] == pid):
                 return {"status": "catalog_pid_changed", "directional_moves": moves,
+                        "process_integrity_status": self.process_integrity(process_probe, pid),
                         "process_probe_before_directional_key": process_probe}
             boundary = self.device_epoch()
             if boundary is None or boundary <= reference["navigation_epoch"]:
@@ -334,6 +438,7 @@ class Comparison:
                 and catalog_process_probe["diagnostic_status"] == "success"
                 and catalog_process_probe["pid"] == pid):
             return {"status": "catalog_pid_changed", "directional_moves": moves,
+                    "process_integrity_status": self.process_integrity(catalog_process_probe, pid),
                     "process_probe_before_center": catalog_process_probe}
         boundary = self.device_epoch()
         if boundary is None or boundary <= selected:
@@ -359,6 +464,13 @@ class Comparison:
         continuity_after = (continuity_probe["state"] == "running"
                             and continuity_probe["diagnostic_status"] == "success"
                             and continuity_probe["pid"] == pid)
+        if not continuity_after:
+            result = {"status": "catalog_pid_changed", "directional_moves": moves,
+                      "process_integrity_status": self.process_integrity(continuity_probe, pid),
+                      "process_probe_after_publisher_window": continuity_probe}
+            self.screenshot(provider, "official-link", "failure-state",
+                            group_id=f"{provider}:official-link:result")
+            return result
         observation = observe_entry(
             log, provider, "official_link", expected_pid=pid, capture_status=status,
             observation_window_status=window, command_status=dispatch["status"],
@@ -415,6 +527,7 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
     comparison.evidence_mode = os.getenv("TV_EVIDENCE_MODE", "summary-only")
     receipt = {
         "schema_version": 1, "receipt_finalized": False, "status": "incomplete",
+        "harness_status": "pending",
         "selected_profile": "publisher-entry", "source_commit": os.getenv("GITHUB_SHA", "unknown"),
         "workflow_run_id": os.getenv("GITHUB_RUN_ID", "unknown"),
         "workflow_run_attempt": os.getenv("GITHUB_RUN_ATTEMPT", "unknown"),
@@ -424,6 +537,15 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
         "providers": {provider: {"status": "not_attempted", "qualification_scope": "not_assigned"}
                       for provider in PROVIDERS},
     }
+    comparison.expect_screenshot_group("app-launch", "zns-tv", "direct", ["launch"])
+    for provider in PROVIDERS:
+        comparison.expect_screenshot_group(f"{provider}:direct:observation-end", provider,
+                                           "direct", ["observation-end"])
+        comparison.expect_screenshot_group(f"{provider}:catalog:observation-end", provider,
+                                           "catalog", ["observation-end"])
+        comparison.expect_screenshot_group(
+            f"{provider}:official-link:result", provider, "official-link", [],
+            alternatives=[["passive", "after-wake", "settled"], ["failure-state"]])
     path = out / "publisher-entry.json"
     try:
         with apk.open("rb") as stream:
@@ -462,20 +584,31 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
             row["status"] = "started"
             direct = comparison.cold(provider, "direct", PUBLISHERS[provider], DIRECT_SECONDS)
             row["direct"] = direct
-            if provider == "zns-tv" and not capture_qualified(direct):
-                receipt["comparison_qualification"] = "capture_unqualified"
-                receipt["zns_control"] = {
-                    "capture_qualified": False,
-                    "media_telemetry_presence_status": direct.get("media_telemetry_presence_status", "unknown"),
-                    "media_time_progression": direct.get("media_time_progression", "unknown"),
-                }
-                raise Blocked("zns_direct_capture_control_unqualified")
+            if direct.get("process_integrity_status") != "verified":
+                raise Blocked("application_process_integrity_unverified", {
+                    "provider": provider, "phase": "direct",
+                    "process_integrity_status": direct.get("process_integrity_status", "unknown"),
+                    "process_probe_at_launch": direct.get("process_probe_status_at_launch", "unknown"),
+                    "process_probe_at_observation_end": direct.get("process_probe_at_observation_end", {})})
             # Finish the control's catalog/link experiment even if its direct
-            # player telemetry is absent, then mark later routes independent.
+            # player telemetry is absent. Provider measurement gaps remain row-
+            # local; only shared device, process, APK, and budget faults stop.
             catalog = comparison.cold(provider, "catalog",
                                       f"https://kulchaflo.com/channels/{provider}/", CATALOG_SECONDS)
             row["catalog"] = catalog
+            if catalog.get("process_integrity_status") != "verified":
+                raise Blocked("application_process_integrity_unverified", {
+                    "provider": provider, "phase": "catalog",
+                    "process_integrity_status": catalog.get("process_integrity_status", "unknown"),
+                    "process_probe_at_observation_end": catalog.get("process_probe_at_observation_end", {})})
             row["official_link"] = comparison.activate(provider, catalog, row)
+            if row["official_link"].get("process_integrity_status") not in (None, "verified"):
+                raise Blocked("application_process_integrity_unverified", {
+                    "provider": provider, "phase": "official-link",
+                    "process_integrity_status": row["official_link"]["process_integrity_status"]})
+            if not row["official_link"].get("transport_wake_evidence") and row["official_link"].get("status") != "observed":
+                comparison.screenshot(provider, "official-link", "failure-state",
+                                      group_id=f"{provider}:official-link:result")
             row["status"] = "observed" if row["official_link"]["status"] == "observed" else "partial"
             row["interpretation"] = "diagnostic_observation_only_no_playback_acceptance"
             sweep.write_json(path, receipt)
@@ -483,7 +616,7 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
                 qualified = control_qualified(direct)
                 receipt["zns_control_qualified"] = qualified
                 receipt["zns_control"] = {
-                    "capture_qualified": True,
+                    "capture_qualified": capture_qualified(direct),
                     "media_telemetry_presence_status": direct.get("media_telemetry_presence_status", "unknown"),
                     "media_time_progression": direct.get("media_time_progression", "unknown"),
                     "qualification": "measurement_control_qualified" if qualified else "player_telemetry_unqualified",
@@ -493,15 +626,19 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
                 sweep.write_json(path, receipt)
         receipt["status"] = ("completed" if all(row["status"] == "observed"
                              for row in receipt["providers"].values()) else "incomplete")
+        receipt["harness_status"] = "completed"
     except Blocked as exc:
+        receipt["harness_status"] = "blocked"
         receipt["blocker"] = str(exc)
         if exc.details is not None:
             receipt["blocker_details"] = exc.details
     except (OSError, ValueError):
+        receipt["harness_status"] = "failed"
         receipt["blocker"] = "diagnostic_io_or_invalid_environment_receipt"
     finally:
         receipt["receipt_finalized"] = True
         receipt["elapsed_seconds"] = round(time.monotonic() - started, 3)
+        receipt["screenshot_inventory"] = comparison.screenshot_inventory()
         sweep.write_json(path, receipt)
     return receipt
 

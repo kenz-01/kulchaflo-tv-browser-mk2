@@ -120,7 +120,7 @@ class TransportEvidenceTests(unittest.TestCase):
         probe = {"state": "running", "pid": "100", "diagnostic_status": "success", "probe_method": "ps_fallback",
                  "pidof_diagnostic_status": "command_unavailable", "fallback_status": "success"}
         screens = []
-        with (patch.object(runner, "screenshot", side_effect=lambda provider, phase, label:
+        with (patch.object(runner, "screenshot", side_effect=lambda provider, phase, label, **_kwargs:
                            screens.append(label) or {"status": "captured", "file": label + ".png"}),
               patch.object(runner, "pid", return_value=probe),
               patch.object(runner, "device_epoch", return_value=BASE + 2.0),
@@ -168,14 +168,91 @@ class TransportEvidenceTests(unittest.TestCase):
         self.assertEqual(result["passive_browser_media_session_state"]["status"], "unknown")
         self.assertEqual(result["immediate_after_wake_browser_media_session_state"]["status"], "unknown")
 
+    def test_cold_screenshots_are_recorded_even_when_route_attribution_is_missing(self):
+        runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda _seconds: None)
+        runner.evidence_mode = "bounded-artifacts"
+        runner.output_dir = Path("/tmp/player-lab-cold-screenshots")
+        screenshots = []
+        absent = {"state": "absent", "pid": None, "diagnostic_status": "success"}
+        probe = {"state": "running", "pid": "100", "diagnostic_status": "success"}
+        with (patch.object(runner, "adb", return_value={"status": "success"}),
+              patch.object(runner, "launch", return_value={"status": "success"}),
+              patch.object(runner, "pid", side_effect=[absent, probe, probe]),
+              patch.object(runner, "capture", return_value=("missing_app_telemetry", "")),
+              patch.object(runner, "wait", return_value="complete"),
+              patch.object(runner, "screenshot", side_effect=lambda provider, phase, label, **kwargs:
+                           screenshots.append((provider, phase, label, kwargs.get("group_id")))
+                           or {"status": "captured", "file": label + ".png"})):
+            observation = runner.cold(PROVIDER, "direct", PUBLISHER, 60)
+        self.assertEqual(observation["route_event_association"], "unknown")
+        self.assertEqual(observation["process_integrity_status"], "verified")
+        self.assertEqual([item[2] for item in screenshots], ["launch", "observation-end"])
+        self.assertEqual(screenshots[0][3], "app-launch")
+        self.assertEqual(screenshots[1][3], f"{PROVIDER}:direct:observation-end")
+
+    def test_screenshot_inventory_reports_expected_and_actual_capture_outcomes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda _seconds: None)
+            runner.evidence_mode = "bounded-artifacts"
+            runner.output_dir = Path(tmp)
+            group = f"{PROVIDER}:official-link:result"
+            runner.expect_screenshot_group(group, PROVIDER, "official-link", [],
+                                           alternatives=[["passive", "after-wake", "settled"],
+                                                          ["failure-state"]])
+
+            def capture(name, output_dir, **_kwargs):
+                path = Path(output_dir) / "screenshots" / f"{name}.png"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"bounded fixture png")
+                return {"status": "captured", "file": str(path.relative_to(output_dir))}
+
+            with patch.object(comparison.sweep, "bounded_screenshot", side_effect=capture):
+                for label in ("passive", "after-wake", "settled"):
+                    runner.screenshot(PROVIDER, "official-link", label, group_id=group)
+            inventory = runner.screenshot_inventory()
+        self.assertTrue(inventory["limits_respected"])
+        self.assertEqual(inventory["captured_count"], 3)
+        self.assertEqual(inventory["groups"][0]["outcome"], "captured")
+        self.assertEqual(inventory["groups"][0]["captured_variants"],
+                         ["after-wake", "passive", "settled"])
+
+    def test_screenshot_io_failure_is_supplementary_and_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = comparison.Comparison(200, clock=lambda: 0, sleep=lambda _seconds: None)
+            runner.evidence_mode = "bounded-artifacts"
+            runner.output_dir = Path(tmp)
+            with patch.object(comparison.sweep, "bounded_screenshot", side_effect=OSError("fixture")):
+                result = runner.screenshot(PROVIDER, "direct", "observation-end")
+            inventory = runner.screenshot_inventory()
+        self.assertEqual(result["status"], "capture_error")
+        self.assertEqual(inventory["groups"][0]["outcome"], "missing")
+        self.assertTrue(inventory["limits_respected"])
+
 
 class ComparisonFlowTests(unittest.TestCase):
-    def run_comparison(self, *, control=True, match=True, capture=True, progression=True):
+    def run_comparison(self, *, control=True, match=True, capture=True, progression=True,
+                       process_integrity="verified"):
         trace = []
 
         class Fake:
             def __init__(self, deadline):
                 self.budget = deadline - comparison.time.monotonic()
+                self.screenshot_groups = {}
+
+            def expect_screenshot_group(self, group_id, provider, phase, variants, *, alternatives=None):
+                self.screenshot_groups[group_id] = {"provider": provider, "phase": phase,
+                                                    "expected_variants": list(variants),
+                                                    "alternative_variant_sets": alternatives or []}
+
+            def screenshot_inventory(self):
+                return {"mode": "summary-only", "maximum_images": comparison.MAX_SCREENSHOTS,
+                        "maximum_bytes_each": comparison.sweep.MAX_SCREENSHOT_BYTES,
+                        "maximum_total_bytes": comparison.MAX_SCREENSHOT_TOTAL_BYTES,
+                        "attempted_count": 0, "captured_count": 0, "captured_bytes": 0,
+                        "limits_respected": True, "groups": [
+                            {"group_id": group_id, **group, "outcome": "not_requested",
+                             "attempted_variants": [], "captured_variants": [], "attempts": []}
+                            for group_id, group in self.screenshot_groups.items()]}
 
             def device(self):
                 return "emulator-5554"
@@ -197,6 +274,7 @@ class ComparisonFlowTests(unittest.TestCase):
                 trace.append((provider, mode, seconds))
                 return {"navigation_status": "completed", "measurement_status": "measured" if capture else "incomplete",
                         "route_event_association": "associated",
+                        "process_integrity_status": process_integrity,
                         "process_continuity_status": "cold_process_launched",
                         "media_telemetry_presence_status": "observed" if control else "unknown",
                         "media_time_progression": "observed" if progression else "not_observed_in_window"}
@@ -237,11 +315,21 @@ class ComparisonFlowTests(unittest.TestCase):
         self.assertEqual(receipt["zns_control"]["media_time_progression"], "not_observed_in_window")
         self.assertEqual(receipt["comparison_qualification"], "paired_measurement_qualified")
 
-    def test_unqualified_zns_capture_stops_dependent_route_work(self):
+    def test_unqualified_zns_capture_keeps_provider_observations_independent(self):
         receipt, trace = self.run_comparison(capture=False)
-        self.assertEqual(receipt["blocker"], "zns_direct_capture_control_unqualified")
+        self.assertNotIn("blocker", receipt)
+        self.assertEqual(trace[2:], [event for provider in comparison.PROVIDERS for event in
+                                     [(provider, "direct", 60), (provider, "catalog", 15), (provider, "activate")]])
+        self.assertEqual(receipt["comparison_qualification"], "independent_observations_only")
+        self.assertEqual(receipt["providers"]["telemicro-canal-5"]["status"], "observed")
+        self.assertEqual(receipt["providers"]["zns-tv"]["direct"]["measurement_status"], "incomplete")
+        self.assertEqual(receipt["screenshot_inventory"]["limits_respected"], True)
+
+    def test_shared_process_integrity_failure_still_stops_all_provider_work(self):
+        receipt, trace = self.run_comparison(process_integrity="diagnostic_unavailable")
+        self.assertEqual(receipt["blocker"], "application_process_integrity_unverified")
+        self.assertEqual(receipt["harness_status"], "blocked")
         self.assertEqual(trace[2:], [("zns-tv", "direct", 60)])
-        self.assertEqual(receipt["comparison_qualification"], "capture_unqualified")
         self.assertEqual(receipt["providers"]["telemicro-canal-5"]["status"], "not_attempted")
 
     def test_preserved_run_484_receipt_stays_inconclusive_and_records_unattempted_routes(self):

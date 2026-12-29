@@ -91,6 +91,40 @@ class LiveDirectorySweepTests(unittest.TestCase):
         self.assertEqual(result["route_start_boundary_events"][0]["route"], "unavailable")
         self.assertEqual(result["route_start_boundary_events"][1]["route"], "requested")
 
+    def test_unclassified_first_page_start_is_not_promoted_by_later_requested_start(self):
+        initial = self.route_start.replace(
+            f"url={self.channel['catalogRoute']}", "url=about:blank")
+        later = self.route_start.replace(self.start, "1796720001.000")
+        result = self.parse("\n".join([initial, later]))
+        self.assertEqual(result["route_start_events_observed"], 2)
+        self.assertEqual(result["route_event_association"], "unknown")
+        self.assertEqual(result["route_event_association_reason"], "route_start_route_identity_unavailable")
+        self.assertEqual(result["navigation_status"], "unknown")
+        self.assertEqual(result["route_transition_status"],
+                         "unclassified_initial_start_then_requested_route_start")
+        self.assertEqual(result["media_time_progression"], "unknown")
+
+    def test_tab_is_registered_before_open_or_delegate_configuration(self):
+        source = (sweep.ROOT / "app-gv/src/main/java/com/kulchaflo/tv/mk2/gv/tabs/GvTabController.kt").read_text()
+        create = source.split("fun createTab(", 1)[1].split("fun createUnopenedTab(", 1)[0]
+        self.assertLess(create.index("tabs += tab"), create.index("session.open(runtime)"))
+        self.assertLess(create.index("tabs += tab"), create.index("sessionInitializer(tab)"))
+        self.assertLess(create.index("sessionInitializer(tab)"), create.index("session.loadUri(initialUrl)"))
+
+    def test_mobile_flavor_is_additive_arm64_launcher_without_touch_requirement(self):
+        gradle = (sweep.ROOT / "app-gv/build.gradle.kts").read_text()
+        manifest = (sweep.ROOT / "app-gv/src/mobile/AndroidManifest.xml").read_text()
+        base_manifest = (sweep.ROOT / "app-gv/src/main/AndroidManifest.xml").read_text()
+        self.assertIn('create("mobile")', gradle)
+        self.assertIn('abiFilters += "arm64-v8a"', gradle)
+        self.assertIn('android:required="false"', manifest)
+        self.assertIn("android.intent.category.LAUNCHER", manifest)
+        self.assertIn('android:name="android.hardware.touchscreen"', base_manifest)
+        self.assertIn('android:required="false"', base_manifest)
+        self.assertIn("149.0.20260403140140", gradle)
+        self.assertIn('signingConfig = signingConfigs.getByName("debug")', gradle)
+        self.assertIn('android:screenOrientation="landscape"', base_manifest)
+
     def test_wrong_pid_or_lost_process_continuity_invalidates_telemetry(self):
         for continuity, pid in (("yes", "999"), ("no_or_changed", "100"), ("unknown", "100")):
             with self.subTest(continuity=continuity, pid=pid):
@@ -312,6 +346,20 @@ class LiveDirectorySweepTests(unittest.TestCase):
                     self.assertEqual(result["route_start_events_observed"], 1 if status == "complete" else 0)
                     self.assertEqual(result["media_time_progression"], "observed" if measured == "measured" else "unknown")
                     self.assertNotIn("player.example", json.dumps(result))
+
+            fixture.write_text(log)
+            first_unclassified = self.route_start.replace(
+                f"url={self.channel['catalogRoute']}", "url=about:blank")
+            later_requested = self.route_start.replace(self.start, "1796720001.000")
+            fixture.write_text("\n".join([first_unclassified, later_requested]))
+            with patch.dict(os.environ, {"PATH": temporary + os.pathsep + os.environ["PATH"],
+                                        "TV_CAPTURE_FIXTURE": str(fixture)}):
+                capture_status, captured = sweep.capture_observation("100", 3)
+            result = self.parse(captured, capture=capture_status)
+            self.assertEqual(result["route_event_association"], "unknown")
+            self.assertEqual(result["route_event_association_reason"], "route_start_route_identity_unavailable")
+            self.assertEqual(result["route_transition_status"],
+                             "unclassified_initial_start_then_requested_route_start")
 
             fixture.write_text(log)
             with patch.dict(os.environ, {

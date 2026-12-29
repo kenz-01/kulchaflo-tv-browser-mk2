@@ -20,10 +20,18 @@ class GvTabController(
 
     fun createTab(initialUrl: String, activate: Boolean = true): GvTab {
         val session = GeckoSession()
-        session.open(runtime)
         val tab = GvTab(session = session, url = initialUrl)
-        sessionInitializer(tab)
+        // Make session-to-tab attribution available before opening the session
+        // or registering delegates that can receive early Gecko callbacks.
         tabs += tab
+        try {
+            session.open(runtime)
+            sessionInitializer(tab)
+        } catch (error: Throwable) {
+            tabs.remove(tab)
+            runCatching { session.close() }
+            throw error
+        }
         listener.onTabCreated(tab)
         if (activate || activeTabId == null) {
             activateTab(tab.id)
@@ -37,8 +45,14 @@ class GvTabController(
     fun createUnopenedTab(initialUrl: String, activate: Boolean = true): GvTab {
         val session = GeckoSession()
         val tab = GvTab(session = session, url = initialUrl)
-        sessionInitializer(tab)
         tabs += tab
+        try {
+            sessionInitializer(tab)
+        } catch (error: Throwable) {
+            tabs.remove(tab)
+            runCatching { session.close() }
+            throw error
+        }
         listener.onTabCreated(tab)
         if (activate || activeTabId == null) {
             activateTab(tab.id)

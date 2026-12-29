@@ -158,9 +158,18 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     elif selected_start is None:
         route_association = "not_observed" if observation_window_status == "complete" else "unknown"
         route_association_reason = "route_start_not_observed" if observation_window_status == "complete" else "route_start_unknown_in_short_window"
-    elif selected_start["route_id"] is None or selected_start["timestamp"] is None or tab_id is None or selected_start["pid"] is None:
+    elif selected_start["route_id"] is None:
         route_association = "unknown"
-        route_association_reason = "route_start_timestamp_tab_or_process_missing"
+        route_association_reason = "route_start_route_identity_unavailable"
+    elif selected_start["timestamp"] is None:
+        route_association = "unknown"
+        route_association_reason = "route_start_timestamp_missing"
+    elif tab_id is None:
+        route_association = "unknown"
+        route_association_reason = "route_start_tab_missing"
+    elif selected_start["pid"] is None:
+        route_association = "unknown"
+        route_association_reason = "route_start_process_missing"
     elif selected_start["route_id"] != channel["id"]:
         route_association = "requested_route_mismatch"
         route_association_reason = "requested_route_mismatch"
@@ -187,7 +196,18 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         if event["pid"] != selected_start["pid"]:
             route_transitions.append("different_process_route_start")
         elif event["tab_id"] == tab_id:
-            route_transitions.append("repeated_same_route_page_start" if event["route_id"] == channel["id"] else "same_tab_route_change")
+            if selected_start["route_id"] is None:
+                route_transitions.append(
+                    "unclassified_initial_start_then_requested_route_start"
+                    if event["route_id"] == channel["id"]
+                    else "unclassified_initial_start_then_other_route_start")
+            elif selected_start["route_id"] != channel["id"]:
+                route_transitions.append(
+                    "unmatched_initial_start_then_requested_route_start"
+                    if event["route_id"] == channel["id"]
+                    else "same_tab_route_change")
+            else:
+                route_transitions.append("repeated_same_route_page_start" if event["route_id"] == channel["id"] else "same_tab_route_change")
         else:
             route_transitions.append("other_tab_route_start")
     if (invalid_route_event_boundary or capture_status != "complete" or not selected_start

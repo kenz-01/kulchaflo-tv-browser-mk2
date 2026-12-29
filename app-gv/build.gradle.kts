@@ -34,6 +34,14 @@ android {
         abiFilters += "armeabi-v7a"
       }
     }
+
+    create("mobile") {
+      dimension = "device"
+      // S20 FE and similar phones use the arm64 GeckoView runtime only.
+      ndk {
+        abiFilters += "arm64-v8a"
+      }
+    }
   }
 
   buildTypes {
