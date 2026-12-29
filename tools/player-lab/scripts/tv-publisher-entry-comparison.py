@@ -17,6 +17,12 @@ from tv_publisher_entry import (PUBLISHERS, _events, classify_entry, media_progr
                                 sweep)
 
 PROVIDERS = ("zns-tv", "telemicro-canal-5", "rht-radio-haute-tension-tv", "bizz-tv")
+APK_PROFILES = {
+    "universal": {"variant": "universalDebug", "supported_abis": ("arm64-v8a", "armeabi-v7a", "x86_64"),
+                  "gradle_task": ":app-gv:assembleUniversalDebug"},
+    "emulator-x86": {"variant": "emulatorX86Debug", "supported_abis": ("x86_64",),
+                     "gradle_task": ":app-gv:assembleEmulatorX86Debug"},
+}
 DIRECT_SECONDS = POST_SECONDS = 60
 CATALOG_SECONDS = 15
 DIAGNOSTIC_SECONDS = 1200
@@ -520,7 +526,26 @@ def control_qualified(observation):
             and observation.get("media_telemetry_presence_status") == "observed")
 
 
-def execute(apk, out, expected_hash, *, factory=Comparison):
+def apk_selection(profile, variant, supported_abis, *, require_build_metadata=False):
+    if profile not in APK_PROFILES:
+        raise Blocked("apk_profile_unrecognized")
+    expected = APK_PROFILES[profile]
+    if variant is None and not require_build_metadata and profile == "universal":
+        variant = expected["variant"]
+    if supported_abis is None and not require_build_metadata and profile == "universal":
+        supported_abis = expected["supported_abis"]
+    if not isinstance(variant, str) or variant != expected["variant"]:
+        raise Blocked("apk_variant_does_not_match_selected_profile")
+    if isinstance(supported_abis, str):
+        supported_abis = tuple(item for item in supported_abis.split(",") if item)
+    if not isinstance(supported_abis, (tuple, list)) or tuple(supported_abis) != expected["supported_abis"]:
+        raise Blocked("apk_abi_inventory_does_not_match_selected_profile")
+    return {"profile": profile, "variant": variant, "supported_abis": list(supported_abis),
+            "gradle_task": expected["gradle_task"]}
+
+
+def execute(apk, out, expected_hash, *, factory=Comparison, apk_profile=None,
+            apk_variant=None, apk_supported_abis=None, require_build_metadata=False):
     started = time.monotonic()
     comparison = factory(started + DIAGNOSTIC_SECONDS)
     comparison.output_dir = out
@@ -537,6 +562,24 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
         "providers": {provider: {"status": "not_attempted", "qualification_scope": "not_assigned"}
                       for provider in PROVIDERS},
     }
+    selected_profile = apk_profile if apk_profile is not None else os.getenv("TV_APK_PROFILE", "universal")
+    selected_variant = apk_variant if apk_variant is not None else os.getenv("TV_APK_VARIANT")
+    selected_abis = apk_supported_abis if apk_supported_abis is not None else os.getenv("TV_APK_SUPPORTED_ABIS")
+    receipt["build_provenance"] = {
+        "source_commit": receipt["source_commit"],
+        "workflow_run_id": receipt["workflow_run_id"],
+        "workflow_run_attempt": receipt["workflow_run_attempt"],
+    }
+    receipt["apk_identity"] = {
+        "profile": selected_profile if selected_profile in APK_PROFILES else "unknown",
+        "variant": selected_variant if isinstance(selected_variant, str) else "unknown",
+        "supported_abis": ([item for item in selected_abis.split(",") if item]
+                           if isinstance(selected_abis, str) else list(selected_abis)
+                           if isinstance(selected_abis, (tuple, list)) else []),
+        "sha256": "unknown", "workflow_build_sha256": "unknown",
+        "workflow_build_match": "unknown", "runtime_abi": "unknown",
+        "runtime_abi_match": "unknown", "status": "unverified",
+    }
     comparison.expect_screenshot_group("app-launch", "zns-tv", "direct", ["launch"])
     for provider in PROVIDERS:
         comparison.expect_screenshot_group(f"{provider}:direct:observation-end", provider,
@@ -548,11 +591,26 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
             alternatives=[["passive", "after-wake", "settled"], ["failure-state"]])
     path = out / "publisher-entry.json"
     try:
+        selection = apk_selection(selected_profile, selected_variant, selected_abis,
+                                  require_build_metadata=require_build_metadata)
+        receipt["apk_identity"] = {
+            **selection, "sha256": "unknown", "workflow_build_sha256": "unknown",
+            "workflow_build_match": "unknown", "runtime_abi": "unknown",
+            "runtime_abi_match": "unknown", "status": "pending",
+        }
         with apk.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        receipt["universal_apk_sha256"] = digest
+        receipt["apk_sha256"] = digest
+        receipt["apk_identity"]["sha256"] = digest
+        receipt["apk_identity"]["workflow_build_sha256"] = (
+            expected_hash if re.fullmatch(r"[a-fA-F0-9]{64}", str(expected_hash or "")) else "unknown")
+        receipt["apk_identity"]["workflow_build_match"] = "yes" if digest == expected_hash else "no"
+        if selected_profile == "universal":
+            # Retain the legacy field for existing universal qualification consumers.
+            receipt["universal_apk_sha256"] = digest
         if digest != expected_hash:
             raise Blocked("apk_hash_mismatch")
+        receipt["apk_identity"]["status"] = "hash_verified"
         serial = comparison.device()
         receipt["device_serial"] = serial
         environment = out / "environment.json"
@@ -565,6 +623,24 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
         identity = json.loads(environment.read_text())
         if identity.get("essential_prerequisites_status") != "PASS" or identity.get("workflow_build_apk_match") != "yes":
             raise Blocked("essential_image_or_apk_identity_unverified")
+        if (identity.get("workflow_apk_profile") != selection["profile"]
+                or identity.get("workflow_apk_variant") != selection["variant"]
+                or identity.get("workflow_apk_supported_abis") != ",".join(selection["supported_abis"])):
+            receipt["apk_identity"]["status"] = "selection_mismatch"
+            raise Blocked("environment_apk_selection_mismatch")
+        runtime_abi = identity.get("abi")
+        abi_match = "yes" if runtime_abi in selection["supported_abis"] else "no" if isinstance(runtime_abi, str) and runtime_abi != "unknown" else "unknown"
+        receipt["apk_identity"]["runtime_abi"] = runtime_abi if isinstance(runtime_abi, str) else "unknown"
+        receipt["apk_identity"]["runtime_abi_match"] = abi_match
+        environment_apk_hash = identity.get("apk_sha256", identity.get("universal_apk_sha256"))
+        if environment_apk_hash != digest:
+            receipt["apk_identity"]["status"] = "environment_hash_mismatch"
+            raise Blocked("environment_apk_hash_mismatch")
+        if abi_match != "yes":
+            receipt["apk_identity"]["status"] = "runtime_abi_mismatch"
+            raise Blocked("apk_not_compatible_with_verified_runtime_abi")
+        receipt["apk_identity"]["status"] = "verified"
+        receipt["build_provenance"]["workflow_build_sha256"] = digest
         receipt["environment"] = {key: identity.get(key, "unknown") for key in (
             "api", "abi", "leanback_feature", "build_fingerprint", "sdk_package_id",
             "runtime_image_identity_status", "launcher_qualification_status", "workflow_build_apk_match",
@@ -644,9 +720,14 @@ def execute(apk, out, expected_hash, *, factory=Comparison):
 
 
 def main():
-    apk = Path(os.environ["TV_UNIVERSAL_APK_PATH"])
+    apk = Path(os.environ.get("TV_APK_PATH") or os.environ.get("TV_UNIVERSAL_APK_PATH") or
+               "app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk")
     out = Path(os.environ["TV_REPORT_DIR"])
-    receipt = execute(apk, out, os.environ.get("TV_EXPECTED_APK_SHA256", ""))
+    receipt = execute(apk, out, os.environ.get("TV_EXPECTED_APK_SHA256", ""),
+                      apk_profile=os.environ.get("TV_APK_PROFILE", "universal"),
+                      apk_variant=os.environ.get("TV_APK_VARIANT"),
+                      apk_supported_abis=os.environ.get("TV_APK_SUPPORTED_ABIS"),
+                      require_build_metadata="TV_APK_PROFILE" in os.environ)
     print(json.dumps(receipt, indent=2))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

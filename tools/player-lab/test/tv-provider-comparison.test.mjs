@@ -10,6 +10,7 @@ const workflow = readFileSync(resolve(process.cwd(), '../../.github/workflows/tv
 const environmentFixtures = JSON.parse(readFileSync(resolve(process.cwd(), 'fixtures/tv-emulator-environment-fixtures.json'), 'utf8'));
 const environment = readFileSync(resolve(process.cwd(), 'scripts/tv-emulator-environment.py'), 'utf8');
 const comparison = readFileSync(resolve(process.cwd(), 'scripts/tv-provider-comparison.sh'), 'utf8');
+const publisherComparison = readFileSync(resolve(process.cwd(), 'scripts/tv-publisher-entry-comparison.py'), 'utf8');
 const telesistemaScript = readFileSync(resolve(process.cwd(), 'scripts/tv-telesistema-source-feedback.sh'), 'utf8');
 const znsScript = readFileSync(resolve(process.cwd(), 'scripts/tv-zns-source-feedback.sh'), 'utf8');
 const telesistemaParser = resolve(process.cwd(), 'scripts/tv-telesistema-log-snapshot.py');
@@ -103,6 +104,23 @@ test('API 36 image identity separates essential prerequisites from launcher qual
   assert.equal(apkMismatch.status, 0);
   assert.equal(JSON.parse(apkMismatch.stdout).workflow_build_apk_match, 'no');
   assert.equal(JSON.parse(apkMismatch.stdout).qualification_status, 'FAIL');
+});
+
+test('environment receipt records the selected APK profile and generic APK identity', () => {
+  const fixture = environmentFixtures.valid_android_tv;
+  const parsed = spawnSync('python3', [resolve(process.cwd(), 'scripts/tv-emulator-environment.py'), '--parse'], {
+    input: JSON.stringify(fixture), encoding: 'utf8', env: {
+      ...process.env, TV_EXPECTED_APK_SHA256: fixture.apk_sha256,
+      TV_APK_PROFILE: 'emulator-x86', TV_APK_VARIANT: 'emulatorX86Debug', TV_APK_SUPPORTED_ABIS: 'x86_64',
+    },
+  });
+  assert.equal(parsed.status, 0, parsed.stderr);
+  const receipt = JSON.parse(parsed.stdout);
+  assert.equal(receipt.apk_sha256, fixture.apk_sha256);
+  assert.equal(receipt.workflow_apk_profile, 'emulator-x86');
+  assert.equal(receipt.workflow_apk_variant, 'emulatorX86Debug');
+  assert.equal(receipt.workflow_apk_supported_abis, 'x86_64');
+  assert.equal(receipt.workflow_build_apk_match, 'yes');
 });
 
 test('runtime identity fallback requires exact fingerprint product and full boot evidence', () => {
@@ -543,6 +561,12 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.match(workflow, /arch: x86_64/);
   assert.match(workflow, /profile: tv_1080p/);
   assert.match(workflow, /:app-gv:assembleUniversalDebug/);
+  assert.match(workflow, /apk_profile:[\s\S]*?default: universal[\s\S]*?- emulator-x86/);
+  assert.match(workflow, /:app-gv:assembleEmulatorX86Debug/);
+  assert.match(workflow, /emulator-x86 && \( "\$TV_TEST_PROFILE" != publisher-entry \|\| "\$TV_SYSTEM_IMAGE" != android-tv \)/);
+  assert.match(workflow, /actual_abis=\$\(unzip -Z1/);
+  assert.match(workflow, /apk_supported_abis=\$actual_abis/);
+  assert.match(workflow, /TV_APK_VARIANT: \$\{\{ steps\.apk_assembly\.outputs\.apk_variant \}\}/);
   assert.match(workflow, /run-name: TV cloud emulator qualification/);
   assert.match(workflow, /default: summary-only/);
   assert.match(workflow, /workflow_build_universal_apk_sha256/);
@@ -561,6 +585,8 @@ test('comparison uses the existing manual, bounded read-only runner and the same
   assert.match(comparison, /tv-cloud-emulator-qualification\.sh/);
   assert.match(comparison, /neutral_qualification/);
   assert.match(comparison, /universal_apk_sha256/);
+  assert.match(publisherComparison, /apk_identity/);
+  assert.match(publisherComparison, /apk_not_compatible_with_verified_runtime_abi/);
   assert.match(comparison, /cold_process/);
   assert.match(comparison, /warm_navigation/);
   assert.match(comparison, /TV_EXPECTED_APK_SHA256/);

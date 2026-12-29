@@ -333,6 +333,16 @@ def sanitize_observations(
     license_ok = "yes" if sdk_license_accepted is True else "no" if sdk_license_accepted is False else "unknown"
     license_id = safe_text(sdk_license_id)
     revision = safe_text(sdk_package_version, re.compile(r"\d+(?:\.\d+){0,2}"), 32)
+    apk_profile = os.environ.get("TV_APK_PROFILE", "unknown")
+    if apk_profile not in {"universal", "emulator-x86"}:
+        apk_profile = "unknown"
+    apk_variant = os.environ.get("TV_APK_VARIANT", "unknown")
+    if apk_variant not in {"universalDebug", "emulatorX86Debug"}:
+        apk_variant = "unknown"
+    apk_supported_abis = os.environ.get("TV_APK_SUPPORTED_ABIS", "")
+    abi_allowlists = {"universal": "arm64-v8a,armeabi-v7a,x86_64", "emulator-x86": "x86_64"}
+    if apk_supported_abis != abi_allowlists.get(apk_profile):
+        apk_supported_abis = "unknown"
     commit = str(commit or "").lower() if re.fullmatch(r"[a-fA-F0-9]{40}", str(commit or "")) else "unknown"
     apk_sha256 = str(apk_sha256 or "").lower() if re.fullmatch(r"[a-fA-F0-9]{64}", str(apk_sha256 or "")) else "unknown"
     expected_apk_sha256 = os.environ.get("TV_EXPECTED_APK_SHA256", "").lower()
@@ -430,7 +440,11 @@ def sanitize_observations(
         "source_commit": commit,
         "workflow_run_id": safe_text(os.environ.get("GITHUB_RUN_ID")),
         "workflow_run_attempt": safe_text(os.environ.get("GITHUB_RUN_ATTEMPT")),
+        "apk_sha256": apk_sha256,
         "universal_apk_sha256": apk_sha256,
+        "workflow_apk_profile": apk_profile,
+        "workflow_apk_variant": apk_variant,
+        "workflow_apk_supported_abis": apk_supported_abis,
         "workflow_build_apk_sha256": expected_apk_sha256 if re.fullmatch(r"[a-f0-9]{64}", expected_apk_sha256) else "unknown",
         "workflow_build_apk_match": expected_hash_status,
         "essential_checks": essential_checks,

@@ -1,5 +1,5 @@
 name: TV cloud emulator qualification
-run-name: TV cloud emulator qualification [${{ inputs.test_profile }}/${{ inputs.system_image }}/${{ (inputs.test_profile == 'provider-comparison' || inputs.test_profile == 'publisher-entry') && inputs.evidence_mode || 'standard-artifacts' }}]
+run-name: TV cloud emulator qualification [${{ inputs.test_profile }}/${{ inputs.system_image }}/${{ inputs.apk_profile }}/${{ (inputs.test_profile == 'provider-comparison' || inputs.test_profile == 'publisher-entry') && inputs.evidence_mode || 'standard-artifacts' }}]
 
 on:
   workflow_dispatch:
@@ -32,6 +32,14 @@ on:
         options:
           - summary-only
           - bounded-artifacts
+      apk_profile:
+        description: Keep universal debug as the default; select the x86_64-only debug APK only for Android TV publisher-entry qualification
+        required: true
+        type: choice
+        default: universal
+        options:
+          - universal
+          - emulator-x86
 
 permissions:
   contents: read
@@ -171,6 +179,7 @@ jobs:
         env:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_IMAGE: ${{ inputs.system_image }}
+          TV_APK_PROFILE: ${{ inputs.apk_profile }}
         run: |
           if [[ "$TV_SYSTEM_IMAGE" != android-tv && "$TV_TEST_PROFILE" != provider-comparison ]]; then
             echo "Google TV image selection requires the provider-comparison profile so image and APK identity are captured."
@@ -178,6 +187,10 @@ jobs:
           fi
           if [[ "$TV_TEST_PROFILE" == live-directory && "$TV_SYSTEM_IMAGE" != android-tv ]]; then
             echo "The first whole-directory sweep is limited to one Android TV API 36 emulator boot."
+            exit 1
+          fi
+          if [[ "$TV_APK_PROFILE" == emulator-x86 && ( "$TV_TEST_PROFILE" != publisher-entry || "$TV_SYSTEM_IMAGE" != android-tv ) ]]; then
+            echo "The x86_64-only APK is opt-in for Android TV publisher-entry qualification only."
             exit 1
           fi
 
@@ -193,12 +206,41 @@ jobs:
 
       - name: Assemble existing emulator-compatible GeckoView APK
         id: apk_assembly
+        env:
+          TV_APK_PROFILE: ${{ inputs.apk_profile }}
         run: |
+          set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app-gv:assembleUniversalDebug --console=plain
-          digest=$(sha256sum app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk | awk '{print $1}')
+          case "$TV_APK_PROFILE" in
+            universal)
+              task=':app-gv:assembleUniversalDebug'
+              apk='app-gv/build/outputs/apk/universal/debug/app-gv-universal-debug.apk'
+              variant='universalDebug'
+              supported_abis='arm64-v8a,armeabi-v7a,x86_64'
+              ;;
+            emulator-x86)
+              task=':app-gv:assembleEmulatorX86Debug'
+              apk='app-gv/build/outputs/apk/emulatorX86/debug/app-gv-emulatorX86-debug.apk'
+              variant='emulatorX86Debug'
+              supported_abis='x86_64'
+              ;;
+            *) echo 'Unknown APK profile.' >&2; exit 2 ;;
+          esac
+          ./gradlew "$task" --console=plain
+          test -s "$apk"
+          actual_abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u | paste -sd, -)
+          [[ "$actual_abis" == "$supported_abis" ]] || { echo "APK ABI inventory mismatch: expected=$supported_abis observed=$actual_abis" >&2; exit 1; }
+          digest=$(sha256sum "$apk" | awk '{print $1}')
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
-          echo "universal_apk_sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$apk" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "apk_profile=$TV_APK_PROFILE" >> "$GITHUB_OUTPUT"
+          echo "apk_variant=$variant" >> "$GITHUB_OUTPUT"
+          echo "apk_supported_abis=$actual_abis" >> "$GITHUB_OUTPUT"
+          # Keep the legacy output for existing universal-only profiles.
+          if [[ "$TV_APK_PROFILE" == universal ]]; then
+            echo "universal_apk_sha256=$digest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Boot Android TV and run the selected on-demand test
         id: emulator_android_tv
@@ -208,7 +250,12 @@ jobs:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_TARGET: android-tv
           TV_EVIDENCE_MODE: ${{ inputs.evidence_mode }}
-          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.universal_apk_sha256 }}
+          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.apk_sha256 }}
+          TV_APK_PATH: ${{ steps.apk_assembly.outputs.apk_path }}
+          TV_APK_PROFILE: ${{ inputs.apk_profile }}
+          TV_APK_VARIANT: ${{ steps.apk_assembly.outputs.apk_variant }}
+          TV_APK_SUPPORTED_ABIS: ${{ steps.apk_assembly.outputs.apk_supported_abis }}
+          TV_UNIVERSAL_APK_PATH: ${{ steps.apk_assembly.outputs.apk_path }}
           TV_REPORT_DIR: ${{ inputs.test_profile == 'live-directory' && format('{0}/tv-emulator-qualification/live-directory', runner.temp) || format('{0}/tv-emulator-qualification', runner.temp) }}
           TV_DIRECTORY_OBSERVE_SECONDS: '15'
           TV_DIRECTORY_TOTAL_BUDGET_SECONDS: '1500'
@@ -232,7 +279,12 @@ jobs:
           TV_TEST_PROFILE: ${{ inputs.test_profile }}
           TV_SYSTEM_TARGET: google-tv
           TV_EVIDENCE_MODE: ${{ inputs.evidence_mode }}
-          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.universal_apk_sha256 }}
+          TV_EXPECTED_APK_SHA256: ${{ steps.apk_assembly.outputs.apk_sha256 }}
+          TV_APK_PATH: ${{ steps.apk_assembly.outputs.apk_path }}
+          TV_APK_PROFILE: ${{ inputs.apk_profile }}
+          TV_APK_VARIANT: ${{ steps.apk_assembly.outputs.apk_variant }}
+          TV_APK_SUPPORTED_ABIS: ${{ steps.apk_assembly.outputs.apk_supported_abis }}
+          TV_UNIVERSAL_APK_PATH: ${{ steps.apk_assembly.outputs.apk_path }}
           TV_REPORT_DIR: ${{ inputs.system_image == 'compare-api36' && format('{0}/tv-emulator-qualification/google-tv', runner.temp) || format('{0}/tv-emulator-qualification', runner.temp) }}
         with:
           api-level: 36
@@ -251,6 +303,10 @@ jobs:
         env:
           TV_BOOT_OUTCOME: ${{ steps.emulator_android_tv.outcome }}
           TV_BUILD_OUTCOME: ${{ steps.apk_assembly.outcome }}
+          TV_APK_PROFILE: ${{ inputs.apk_profile }}
+          TV_APK_VARIANT: ${{ steps.apk_assembly.outputs.apk_variant }}
+          TV_APK_SUPPORTED_ABIS: ${{ steps.apk_assembly.outputs.apk_supported_abis }}
+          TV_APK_SHA256: ${{ steps.apk_assembly.outputs.apk_sha256 }}
         run: |
           report="$RUNNER_TEMP/tv-emulator-qualification/publisher-entry.json"
           if [[ ! -s "$report" ]]; then
@@ -262,6 +318,11 @@ jobs:
                          "status": "incomplete", "blocker": "diagnostic_runner_receipt_missing",
                          "source_commit": os.environ["GITHUB_SHA"], "workflow_run_id": os.environ["GITHUB_RUN_ID"],
                          "workflow_run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                         "apk_identity": {"profile": os.environ.get("TV_APK_PROFILE", "unknown"),
+                                          "variant": os.environ.get("TV_APK_VARIANT", "unknown"),
+                                          "supported_abis": os.environ.get("TV_APK_SUPPORTED_ABIS", "unknown").split(","),
+                                          "sha256": os.environ.get("TV_APK_SHA256", "unknown"),
+                                          "build_provenance": "workflow_source_commit_and_run"},
                          "build_outcome": os.environ["TV_BUILD_OUTCOME"],
                          "boot_or_test_outcome": os.environ["TV_BOOT_OUTCOME"]}, stream)
           PY

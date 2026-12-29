@@ -231,7 +231,8 @@ class TransportEvidenceTests(unittest.TestCase):
 
 class ComparisonFlowTests(unittest.TestCase):
     def run_comparison(self, *, control=True, match=True, capture=True, progression=True,
-                       process_integrity="verified"):
+                       process_integrity="verified", apk_profile="universal", apk_variant=None,
+                       apk_supported_abis=None, runtime_abi="x86_64"):
         trace = []
 
         class Fake:
@@ -258,8 +259,15 @@ class ComparisonFlowTests(unittest.TestCase):
                 return "emulator-5554"
 
             def command(self, args, **kwargs):
+                apk_path = Path(args[args.index("--apk") + 1])
+                digest = hashlib.sha256(apk_path.read_bytes()).hexdigest()
                 Path(args[-1]).write_text(json.dumps({
-                    "essential_prerequisites_status": "PASS", "workflow_build_apk_match": "yes"}))
+                    "essential_prerequisites_status": "PASS", "workflow_build_apk_match": "yes",
+                    "apk_sha256": digest, "universal_apk_sha256": digest, "abi": runtime_abi,
+                    "workflow_apk_profile": apk_profile,
+                    "workflow_apk_variant": apk_variant or "universalDebug",
+                    "workflow_apk_supported_abis": ",".join(apk_supported_abis or
+                                                               ("arm64-v8a", "armeabi-v7a", "x86_64"))}))
                 self.assert_budget()
                 return {"status": "success"}
 
@@ -288,13 +296,22 @@ class ComparisonFlowTests(unittest.TestCase):
             apk = root / "app.apk"
             apk.write_bytes(b"apk")
             expected_hash = hashlib.sha256(b"apk").hexdigest() if match else "bad"
-            receipt = comparison.execute(apk, root / "out", expected_hash, factory=Fake)
+            receipt = comparison.execute(apk, root / "out", expected_hash, factory=Fake,
+                                         apk_profile=apk_profile, apk_variant=apk_variant,
+                                         apk_supported_abis=apk_supported_abis,
+                                         require_build_metadata=apk_profile != "universal")
             self.assertEqual(json.loads((root / "out/publisher-entry.json").read_text()), receipt)
         return receipt, trace
 
     def test_one_install_and_four_providers_in_order(self):
         receipt, trace = self.run_comparison()
         self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["apk_identity"]["status"], "verified")
+        self.assertEqual(receipt["apk_identity"]["profile"], "universal")
+        self.assertEqual(receipt["apk_identity"]["variant"], "universalDebug")
+        self.assertEqual(receipt["apk_identity"]["supported_abis"],
+                         ["arm64-v8a", "armeabi-v7a", "x86_64"])
+        self.assertEqual(receipt["apk_identity"]["runtime_abi_match"], "yes")
         self.assertEqual(trace[:2], [("budget", 1200), ("adb", "install")])
         self.assertEqual(trace[2:], [event for provider in comparison.PROVIDERS for event in
                                      [(provider, "direct", 60), (provider, "catalog", 15), (provider, "activate")]])
@@ -354,4 +371,37 @@ class ComparisonFlowTests(unittest.TestCase):
     def test_apk_mismatch_stops_before_device_work(self):
         receipt, trace = self.run_comparison(match=False)
         self.assertEqual(receipt["blocker"], "apk_hash_mismatch")
+        self.assertEqual(trace, [])
+
+    def test_opt_in_x86_profile_records_exact_variant_abi_and_provenance(self):
+        receipt, trace = self.run_comparison(
+            apk_profile="emulator-x86", apk_variant="emulatorX86Debug", apk_supported_abis=("x86_64",))
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["apk_identity"]["profile"], "emulator-x86")
+        self.assertEqual(receipt["apk_identity"]["variant"], "emulatorX86Debug")
+        self.assertEqual(receipt["apk_identity"]["supported_abis"], ["x86_64"])
+        self.assertEqual(receipt["apk_identity"]["runtime_abi"], "x86_64")
+        self.assertEqual(receipt["apk_identity"]["status"], "verified")
+        self.assertEqual(receipt["build_provenance"]["source_commit"], "unknown")
+        self.assertNotIn("universal_apk_sha256", receipt)
+        self.assertIn(("adb", "install"), trace)
+
+    def test_wrong_variant_or_runtime_abi_fails_closed_before_install(self):
+        wrong_variant, _ = self.run_comparison(
+            apk_profile="emulator-x86", apk_variant="universalDebug", apk_supported_abis=("x86_64",))
+        self.assertEqual(wrong_variant["blocker"], "apk_variant_does_not_match_selected_profile")
+
+        wrong_runtime, trace = self.run_comparison(
+            apk_profile="emulator-x86", apk_variant="emulatorX86Debug",
+            apk_supported_abis=("x86_64",), runtime_abi="arm64-v8a")
+        self.assertEqual(wrong_runtime["blocker"], "apk_not_compatible_with_verified_runtime_abi")
+        self.assertEqual(wrong_runtime["apk_identity"]["runtime_abi_match"], "no")
+        self.assertEqual(wrong_runtime["apk_identity"]["status"], "runtime_abi_mismatch")
+        self.assertNotIn(("adb", "install"), trace)
+
+    def test_x86_identity_cannot_claim_universal_abi_inventory(self):
+        receipt, trace = self.run_comparison(
+            apk_profile="emulator-x86", apk_variant="emulatorX86Debug",
+            apk_supported_abis=("arm64-v8a", "armeabi-v7a", "x86_64"))
+        self.assertEqual(receipt["blocker"], "apk_abi_inventory_does_not_match_selected_profile")
         self.assertEqual(trace, [])

@@ -11,7 +11,7 @@ The existing offline mobile candidate is `app-gv-mobile-release.apk`.
 - Package: `com.kulchaflo.tv.mk2.gv`; min SDK 26; target SDK 35; arm64-v8a only.
 - Status: build and package checks only. No S20 FE install, mobile usability, playback, audio, or physical TV acceptance has been established.
 
-The APK itself is unchanged and is not committed to Git. A verified checksum and provenance file sit beside it in the local build output. Transfer is not complete until the owner receives the binary through a retrievable file service.
+The APK itself is unchanged and is not committed to Git. The APK, checksum list, provenance and installation notes were packaged and transferred privately to the owner through the connected Dropbox account. The ZIP is 194,910,585 bytes with SHA-256 `f58958b5140695908fb4523ae187e5f684f349e778cfbc6b37a574d0351e4190`. Retrieval requires the owner's signed-in Dropbox account; no public sharing link was created. This delivery does not establish device installation or playback acceptance.
 
 ## Installation from the phone
 
