@@ -245,6 +245,16 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
     candidate_observations = [event for event in relevant_tab_items if event["kind"] == "candidate"]
     media_events = [event for event in relevant_tab_items if event["kind"] in MEDIA_EVENTS]
     position_samples = [event for event in relevant_tab_items if event["kind"] == "position"]
+    route_start_boundary_events = []
+    for index, event in enumerate(starts[:4]):
+        route_start_boundary_events.append({
+            "ordinal": index + 1,
+            "timestamp": "available" if event["timestamp"] is not None else "missing",
+            "process": "available" if event["pid"] is not None else "missing",
+            "tab": "available" if event["tab_id"] is not None else "missing",
+            "route": ("requested" if event["route_id"] == channel["id"] else
+                      "other" if event["route_id"] is not None else "unavailable"),
+        })
 
     # Split samples at session boundaries, counter resets, and every repeated
     # top-level page-start in the same route/tab/process. A repeated callback
@@ -377,6 +387,10 @@ def parse_observation(text, channel, capture_status="complete", *, observation_w
         "process_continuity_status": process_continuity if process_continuity in {"yes", "cold_process_launched"} else "unknown",
         "process_local_tab_associated": "yes" if attributable and tab_id else "unknown",
         "route_start_events_observed": len(starts),
+        # Safe field-presence diagnostics explain an unqualified first start
+        # without retaining its URL, PID, tab ID, or a guessed replacement.
+        "route_start_boundary_events": route_start_boundary_events,
+        "route_start_boundary_events_omitted_count": max(0, len(starts) - len(route_start_boundary_events)),
         "route_transition_status": route_transition_status,
         "same_tab_route_reload_observed": "unknown" if any(item in route_transitions for item in {
             "repeated_same_route_page_start", "different_process_route_start"}) or route_transition_status == "unknown" else "no",

@@ -1,0 +1,35 @@
+{
+  "artifact_archive_sha256": "d887ff7a26bc40f82d4d96f4de018a8e5ef5829613adaec7eb5745ee23708188",
+  "artifact_expires_at": "2026-12-30T14:40:30Z",
+  "artifact_id": "18154980418",
+  "automatic_retries": 0,
+  "captured_files": {
+    "environment.json": "2562f1fd8fd620cbb3c9d4ede2e70438afeba90b1c195e87a4ed0ff70e3ed1fe",
+    "publisher-entry.json": "6b3f31042b592ee3915a969158ed33f2d5796f5b2fd22ee89a79579e5bab390b"
+  },
+  "diagnostic_elapsed_seconds": 94.411,
+  "job_id": 162563621141,
+  "outcome": "zns_direct_capture_control_unqualified",
+  "provider_status": {
+    "bizz-tv": "not_attempted",
+    "rht-radio-haute-tension-tv": "not_attempted",
+    "telemicro-canal-5": "not_attempted",
+    "zns-tv": "started"
+  },
+  "run_attempt": 1,
+  "run_id": 52542491126,
+  "run_url": "https://github.com/kenz-01/kulchaflo-tv-browser-mk2/actions/runs/52542491126",
+  "schema_version": 1,
+  "screenshot_count": 0,
+  "source_commit": "a4b59c2c27224c08a0f2ad1f60a3b96e22dccadf",
+  "source_tree": "937ab737dcff897523b771842e65eb7bd8b11d56",
+  "universal_apk_sha256": "7deacfefd717110bde4ed3bf1018cd3ee62314cab523b317a3e975f6542b8c6e",
+  "workflow": "TV cloud emulator qualification",
+  "workflow_file": ".github/workflows/tv-cloud-emulator-qualification.yml",
+  "workflow_id": 412417539,
+  "workflow_inputs": {
+    "evidence_mode": "bounded-artifacts",
+    "system_image": "android-tv",
+    "test_profile": "publisher-entry"
+  }
+}

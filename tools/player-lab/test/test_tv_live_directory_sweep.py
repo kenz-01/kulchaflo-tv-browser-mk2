@@ -68,6 +68,29 @@ class LiveDirectorySweepTests(unittest.TestCase):
                 self.assertEqual(result["telemetry_attribution_status"], "unknown")
                 self.assertEqual(result["media_time_progression"], "unknown")
 
+    def test_route_start_failure_receipt_explains_missing_fields_without_route_or_id_data(self):
+        first = self.route_start.replace("tabId=tab-a", "tabId=unknown")
+        second = self.route_start.replace(self.start, "1796720001.000")
+        text = "\n".join([first, second])
+        result = self.parse(text)
+        self.assertEqual(result["route_event_association"], "unknown")
+        self.assertEqual(result["route_start_boundary_events"], [
+            {"ordinal": 1, "timestamp": "available", "process": "available",
+             "tab": "missing", "route": "requested"},
+            {"ordinal": 2, "timestamp": "available", "process": "available",
+             "tab": "available", "route": "requested"},
+        ])
+        self.assertEqual(result["route_start_boundary_events_omitted_count"], 0)
+        rendered = json.dumps(result)
+        self.assertNotIn("tab-a", rendered)
+        self.assertNotIn(self.channel["catalogRoute"], rendered)
+
+        missing_route = self.route_start.removesuffix(f" url={self.channel['catalogRoute']}")
+        text = "\n".join([missing_route, second])
+        result = self.parse(text)
+        self.assertEqual(result["route_start_boundary_events"][0]["route"], "unavailable")
+        self.assertEqual(result["route_start_boundary_events"][1]["route"], "requested")
+
     def test_wrong_pid_or_lost_process_continuity_invalidates_telemetry(self):
         for continuity, pid in (("yes", "999"), ("no_or_changed", "100"), ("unknown", "100")):
             with self.subTest(continuity=continuity, pid=pid):
