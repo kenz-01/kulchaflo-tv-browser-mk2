@@ -90,3 +90,35 @@ The ZNS direct observation lasted 60.848 seconds. The process probe and PID-scop
 The preserved evidence, file hashes and run provenance are in [`docs/evidence/publisher-entry/52542491126`](evidence/publisher-entry/52542491126/). The candidate now records safe field-presence summaries for up to four route-start events (`timestamp`, `process`, `tab`, and requested/other/unavailable route classification), without retaining route strings or identifiers. This does not change attribution acceptance; it makes the missing boundary field visible in a subsequent authorized receipt. The focused regression covers a missing tab field and a missing route on the first start while a later start must not replace that reference.
 
 The next useful engineering step is to inspect a future approved receipt's per-start boundary summary and correct the exact missing capture field. No provider helper change is justified by this run. The next hosted run is not authorized by this result.
+
+## Accepted mobile delivery and x86 qualification review candidate
+
+The owner reports all 14 mobile acceptance criteria passed on a Samsung Galaxy S20 FE Exynos ARM64 running LineageOS 24 / Android 17. The accepted `mobileRelease` is source `59aa1556a2545cf56a026717ddfd593480763df7`, size 194,905,606 bytes, SHA-256 `7929354caad2d5b904a7b2089631c544896d4c066d778d3110e28a7b20836fb743`. The result is recorded in [`MOBILE_TEST_DELIVERY.md`](MOBILE_TEST_DELIVERY.md) and the permanent [Live TV Helper Knowledge Base](LIVE_TV_HELPER_KNOWLEDGE_BASE.md). It does not qualify Android TV remote input or Bravia playback.
+
+The exact x86 workflow-selection implementation is local on `codex/pr32-publisher-entry-review`, beginning at `3d50bd7fdab5b13f818ba78bae519ec687096d5a` (parent `1ffdf7ed2b326ea12cc37446be474e89f3791d9d`; tree at that code checkpoint `26bfe5bc000348564cbb97fcbb714d14efc94ddd`). No push, PR #32 head update, or hosted run was made. Changed-file inventory for this continuation is:
+
+- `.github/workflows/tv-cloud-emulator-qualification.yml` — adds `apk_profile` with universal default, the x86-only scope guard, dynamic Gradle task/path, and ABI inventory/hash outputs.
+- `tools/player-lab/scripts/tv-cloud-emulator-dispatch.sh` — passes the selected APK path to the existing publisher-entry runner.
+- `tools/player-lab/scripts/tv-emulator-environment.py` — reports sanitized generic APK SHA-256 and selected profile, variant and ABI inventory.
+- `tools/player-lab/scripts/tv-publisher-entry-comparison.py` — validates build selection, APK hash and observed runtime ABI before install; records APK identity and workflow provenance.
+- `tools/player-lab/test/test_tv_publisher_entry_comparison.py` and `tools/player-lab/test/tv-provider-comparison.test.mjs` — exercise x86 selection, profile/ABI mismatch, receipt identity and workflow restrictions.
+- `docs/LIVE_TV_HELPER_KNOWLEDGE_BASE.md` and `docs/MOBILE_TEST_DELIVERY.md` — preserve mobile acceptance and package-selection evidence.
+- This operational record — records the exact candidate and one-run procedure.
+
+Trigger audit: `tv-cloud-emulator-qualification.yml` is manual `workflow_dispatch` only. `tv-ci.yml` runs for pull requests targeting `main`, pushes to `main`, or manual dispatch; pushing this isolated review branch alone does not trigger it. Opening/updating a PR against `main` would trigger deterministic CI and is not part of this preparation. After a manual qualification completes on a `codex/**` ref, the existing trusted `tv-zns-evidence-relay` is eligible through `workflow_run`; it runs trusted `main` code, not candidate code, and may report no ZNS evidence for this publisher-entry profile. It is a follow-on receipt relay, not another emulator boot or APK build. No workflow triggers were changed.
+
+The one-run procedure after Architect review and separate publication/dispatch authority is to confirm the exact remote ref SHA and no duplicate active run, then use:
+
+```sh
+gh workflow run tv-cloud-emulator-qualification.yml \
+  --repo kenz-01/kulchaflo-tv-browser-mk2 \
+  --ref codex/pr32-publisher-entry-review \
+  -f test_profile=publisher-entry \
+  -f system_image=android-tv \
+  -f evidence_mode=bounded-artifacts \
+  -f apk_profile=emulator-x86
+```
+
+The workflow’s preflight permits `emulator-x86` only for that profile and image. It builds `:app-gv:assembleEmulatorX86Debug`, verifies the APK contains only `lib/x86_64`, hashes that exact output, and passes the package path/profile/variant/ABI list/hash to the existing runner. The runner and environment receipt require matching selection metadata, APK SHA-256 and Android runtime ABI before install. Universal remains the default and retains its legacy hash receipt field. The previously measured x86 APK (`222,303,514` bytes, SHA-256 `fe32e3db3bae789dda918ce1b3e56c11757381e475bbbe869388ecbc42f941ef`) came from source `546cdf359601cb335186f500238d3b3fc0b2effa`; the authorized qualification build must generate and record a new identity from the reviewed exact head.
+
+The procedure preserves one Android TV API 36 boot, one APK build/install, ZNS first, then Telemicro 5, RHT and Bizz, the existing 60/15/60-second windows, no retries, a 1,200-second diagnostic cap, a 45-minute job ceiling, and one-day bounded-artifact retention. It does not establish visible picture, audible output, mobile/TV equivalence or physical Bravia acceptance. Full offline Player Lab check at the preceding code checkpoint passed 414 Node and 94 Python tests; the initial SIGINT cleanup timing miss passed in isolation and on the full rerun without changing its assertion.

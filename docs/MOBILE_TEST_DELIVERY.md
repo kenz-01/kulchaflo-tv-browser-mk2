@@ -9,9 +9,9 @@ The existing offline mobile candidate is `app-gv-mobile-release.apk`.
 - Provenance: `mobileRelease`, source commit `59aa1556a2545cf56a026717ddfd593480763df7`, source tree `598c0f7c6acd1b4023fd0cd5a20720272d834407`.
 - Signing: Android debug certificate, SHA-256 `719c89f734d5a86e49518e873b0166f7f94d0ebafcb43921d7856440d1dc9b0c`; APK Signature Scheme v2 verified.
 - Package: `com.kulchaflo.tv.mk2.gv`; min SDK 26; target SDK 35; arm64-v8a only.
-- Status: build and package checks only. No S20 FE install, mobile usability, playback, audio, or physical TV acceptance has been established.
+- Status: **owner-reported physical acceptance passed on the Samsung Galaxy S20 FE Exynos ARM64, LineageOS 24 / Android 17**, bound to this exact source commit and APK SHA-256. All 14 acceptance items below passed. This is mobile acceptance only; it does not establish Android TV remote-control behavior or Bravia acceptance.
 
-The APK itself is unchanged and is not committed to Git. The APK, checksum list, provenance and installation notes were packaged and transferred privately to the owner through the connected Dropbox account. The ZIP is 194,910,585 bytes with SHA-256 `f58958b5140695908fb4523ae187e5f684f349e778cfbc6b37a574d0351e4190`. Retrieval requires the owner's signed-in Dropbox account; no public sharing link was created. This delivery does not establish device installation or playback acceptance.
+The APK itself is unchanged and is not committed to Git. The APK, checksum list, provenance and installation notes were packaged and transferred privately to the owner through the connected Dropbox account. The ZIP is 194,910,585 bytes with SHA-256 `f58958b5140695908fb4523ae187e5f684f349e778cfbc6b37a574d0351e4190`. Retrieval requires the owner's signed-in Dropbox account; no public sharing link was created. The owner's physical mobile acceptance is recorded below.
 
 ## Installation from the phone
 
@@ -40,9 +40,9 @@ For an on-phone checksum check over ADB, after copying the APK to `Download`:
 adb shell toybox sha256sum /sdcard/Download/app-gv-mobile-release.apk
 ```
 
-## S20 FE mobile acceptance
+## S20 FE mobile acceptance record
 
-Record each item as **pass**, **fail**, **source unavailable**, or **not tested**. Note channel and time for playback checks.
+The owner reports **PASS for all 14 items** on the device and exact candidate above. This is an owner-reported physical result; no separate screen recording or device log was supplied as an independent receipt.
 
 1. App launches and remains responsive.
 2. Catalogue pages and thumbnails load.
