@@ -27,6 +27,15 @@ android {
       }
     }
 
+    create("emulatorX86") {
+      dimension = "device"
+      // Additive package for x86_64 hosted emulators. Keep the universal
+      // qualification APK and Bravia/mobile ABI filters unchanged.
+      ndk {
+        abiFilters += "x86_64"
+      }
+    }
+
     create("bravia") {
       dimension = "device"
       // Bravia is now the source-of-truth flavor config shared with emulator.

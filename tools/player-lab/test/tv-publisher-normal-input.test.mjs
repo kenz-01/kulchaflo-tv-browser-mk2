@@ -7,8 +7,11 @@ const source = readFileSync(new URL(
   '../../../app-gv/src/main/java/com/kulchaflo/tv/mk2/gv/app/GeckoBrowserActivity.kt', import.meta.url), 'utf8');
 
 test('diagnostic registration and input preserve normal overlay, pointer and media routing', () => {
+  const probeGuard = source.split('private fun publisherEntryProbeEnabled()')[1].split('private fun handlePublisherEntryProbeIntent')[0];
+  assert.match(probeGuard, /BuildConfig\.DEBUG && BuildConfig\.FLAVOR in setOf\("universal", "emulatorX86"\)/);
   const registration = source.split('private fun handlePublisherEntryProbeIntent')[1].split('private fun publisherEntryRoute')[0];
-  assert.match(registration, /!BuildConfig.DEBUG \|\| BuildConfig.FLAVOR != "universal"/);
+  assert.match(registration, /!publisherEntryProbeEnabled\(\)/);
+  assert.match(source, /if \(type == "publisher-entry-focus"\) \{\s+if \(!publisherEntryProbeEnabled\(\)\) return/);
   assert.doesNotMatch(registration, /dispatchKulchaFloSiteFocusAction|loadUri|dispatchKeyEvent/);
   const dispatch = source.split('override fun dispatchKeyEvent')[1].split('private fun maybeHandleTttTegoPlayAssistOk')[0];
   assert.doesNotMatch(dispatch, /publisher|probe/i);

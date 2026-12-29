@@ -658,8 +658,11 @@ class GeckoBrowserActivity : AppCompatActivity(), GvTabController.Listener {
 
     private var publisherEntryProbe: PublisherEntryProbe? = null
 
+    private fun publisherEntryProbeEnabled(): Boolean =
+        BuildConfig.DEBUG && BuildConfig.FLAVOR in setOf("universal", "emulatorX86")
+
     private fun handlePublisherEntryProbeIntent(intent: Intent): Boolean {
-        if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "universal") return false
+        if (!publisherEntryProbeEnabled()) return false
         val nonce = intent.getStringExtra("tv_publisher_entry_probe") ?: return false
         publisherEntryProbe = null
         val tab = tabController.getActiveTab() ?: return true
@@ -13462,7 +13465,7 @@ return changed>0;
             return
         }
         if (type == "publisher-entry-focus") {
-            if (!BuildConfig.DEBUG || BuildConfig.FLAVOR != "universal") return
+            if (!publisherEntryProbeEnabled()) return
             val current = tabController.getActiveTab() ?: return
             val nonce = payload.optString("nonce")
             val probe = publisherEntryProbe ?: return
